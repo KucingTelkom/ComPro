@@ -1,25 +1,68 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { students, tryouts, tryoutResults, formatDate } from '@/lib/data';
+import { formatDate } from '@/lib/data';
 import { ClipboardList, Clock, BookOpen, CheckCircle, Lock, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function StudentTryoutPage() {
   const { user } = useAuth();
-  const student = students.find(s => s.id === user?.id);
+  const [student, setStudent] = useState(null);
+  const [availableTryouts, setAvailableTryouts] = useState([]);
+  const [tryoutAttempts, setTryoutAttempts] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const availableTryouts = student?.jenjang
-    ? tryouts.filter(t => t.jenjang === student.jenjang && t.kelas === student.kelas && t.isActive)
-    : tryouts.filter(t => t.isActive);
+  useEffect(() => {
+    if (!user) return;
+
+    const fetchTryouts = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        setStudent(studentData);
+        
+        const { data: toData } = await supabase
+          .from('tryouts')
+          .select('*, questions(id)')
+          .eq('program_id', studentData.program_id)
+          .order('id', { ascending: false });
+          
+        if (toData) setAvailableTryouts(toData);
+
+        const { data: attemptData } = await supabase
+          .from('tryout_attempts')
+          .select('*')
+          .eq('student_id', studentData.id);
+
+        if (attemptData) setTryoutAttempts(attemptData);
+      }
+      setLoading(false);
+    };
+
+    fetchTryouts();
+  }, [user]);
 
   const getResult = (tryoutId) =>
-    tryoutResults.find(r => r.tryoutId === tryoutId && r.studentId === user?.id);
+    tryoutAttempts.find(r => r.tryout_id === tryoutId);
 
   const isOpen = (t) => {
     const now = new Date();
-    return new Date(t.tanggalBuka) <= now && now <= new Date(t.tanggalTutup);
+    const start = t.start_time ? new Date(t.start_time) : new Date(0);
+    const end = t.end_time ? new Date(t.end_time) : new Date(8640000000000000);
+    return start <= now && now <= end;
   };
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat tryout...</div>;
+  }
 
   return (
     <div className="animate-fadeIn">
@@ -32,15 +75,10 @@ export default function StudentTryoutPage() {
         </div>
       </div>
 
-      {/* Badge jenjang */}
-      {student?.jenjang && (
-        <div style={{ marginBottom: 'var(--space-4)', display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-          <span style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>Menampilkan tryout untuk:</span>
-          <span style={{ background: 'var(--primary)', color: 'white', padding: '4px 14px', borderRadius: '999px', fontWeight: 700, fontSize: 'var(--text-sm)' }}>
-            {student.jenjang} · Kelas {student.kelas}
-          </span>
-        </div>
-      )}
+      {/* Badge jenjang (Tidak perlu jika sudah by program) */}
+      <div style={{ marginBottom: 'var(--space-4)', display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>Menampilkan tryout untuk program Anda</span>
+      </div>
 
       {availableTryouts.length === 0 ? (
         <div className="card" style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--neutral-400)' }}>
@@ -62,23 +100,22 @@ export default function StudentTryoutPage() {
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
-                      <span style={{ background: 'var(--primary)', color: 'white', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>{t.jenjang} · Kelas {t.kelas}</span>
-                      <span style={{ background: 'var(--cream-100)', color: 'var(--neutral-600)', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 600 }}>{t.mataPelajaran}</span>
-                      {result && <span style={{ background: 'rgba(34,197,94,0.1)', color: '#16a34a', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>✓ Selesai</span>}
-                      {!open && <span style={{ background: 'rgba(239,68,68,0.1)', color: '#dc2626', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>Tutup</span>}
+                      {result?.status === 'completed' && <span style={{ background: 'rgba(34,197,94,0.1)', color: '#16a34a', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>✓ Selesai</span>}
+                      {result?.status === 'ongoing' && <span style={{ background: 'rgba(234,179,8,0.1)', color: '#ca8a04', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>Sedang Dikerjakan</span>}
+                      {!open && !result && <span style={{ background: 'rgba(239,68,68,0.1)', color: '#dc2626', padding: '3px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>Tutup</span>}
                     </div>
-                    <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--text-lg)', marginBottom: 'var(--space-2)' }}>{t.nama}</h3>
+                    <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--text-lg)', marginBottom: 'var(--space-2)' }}>{t.title}</h3>
                     <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', flexWrap: 'wrap' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BookOpen size={14} /> {t.jumlahSoal} soal</span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={14} /> {t.durasiMenit} menit</span>
-                      <span>Tutup: {formatDate(t.tanggalTutup)}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BookOpen size={14} /> {t.questions?.length || 0} soal</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={14} /> {t.duration_minutes} menit</span>
+                      {t.end_time && <span>Tutup: {formatDate(t.end_time)}</span>}
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-2)' }}>
-                    {result ? (
+                    {result?.status === 'completed' ? (
                       <>
                         <div style={{ fontSize: '2rem', fontWeight: 800, color: result.score >= 80 ? '#22c55e' : result.score >= 60 ? '#eab308' : '#ef4444', lineHeight: 1 }}>
-                          {result.score}<span style={{ fontSize: '0.9rem', fontWeight: 400, color: 'var(--neutral-400)' }}>/100</span>
+                          {Math.round(result.score || 0)}<span style={{ fontSize: '0.9rem', fontWeight: 400, color: 'var(--neutral-400)' }}>/100</span>
                         </div>
                         <Link href={`/student/tryout/${t.id}/result`} className="btn btn-secondary btn-sm">
                           Lihat Hasil <ChevronRight size={14} />

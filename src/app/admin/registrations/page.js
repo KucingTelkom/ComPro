@@ -1,18 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { registrations as initialRegistrations, programs, formatDate } from '@/lib/data';
+import { formatDate } from '@/lib/data';
 import { Eye, Search, Filter, ArrowUpDown } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function RegistrationsPage() {
+  const [registrations, setRegistrations] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [sortByPretest, setSortByPretest] = useState(''); // '' | 'asc' | 'desc'
 
-  let filtered = initialRegistrations.filter((r) => {
+  useEffect(() => {
+    const fetchRegs = async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from('registrations')
+        .select('*, programs(title)')
+        .order('created_at', { ascending: false });
+        
+      if (data) {
+        setRegistrations(data);
+      }
+      setLoading(false);
+    };
+    fetchRegs();
+  }, []);
+
+  let filtered = registrations.filter((r) => {
     const matchStatus = statusFilter === 'all' || r.status === statusFilter;
-    const matchSearch = r.fullName.toLowerCase().includes(search.toLowerCase()) ||
+    const matchSearch = r.full_name.toLowerCase().includes(search.toLowerCase()) ||
                         r.email.toLowerCase().includes(search.toLowerCase());
     return matchStatus && matchSearch;
   });
@@ -95,16 +114,20 @@ export default function RegistrationsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((reg) => {
+            {loading ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: 'center', padding: 'var(--space-8)' }}>Memuat data...</td>
+              </tr>
+            ) : filtered.map((reg) => {
               const pretestStyle = getPretestColor(reg.pretestScore);
               return (
                 <tr key={reg.id}>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{reg.fullName}</div>
+                    <div style={{ fontWeight: 600 }}>{reg.full_name}</div>
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{reg.email}</div>
                   </td>
                   <td>
-                    {reg.jenjang && (
+                    {reg.jenjang ? (
                       <span style={{
                         background: 'var(--cream-100)', color: 'var(--primary)',
                         padding: '2px 8px', borderRadius: 'var(--radius-full)',
@@ -112,11 +135,11 @@ export default function RegistrationsPage() {
                       }}>
                         {reg.jenjang} · Kelas {reg.kelas}
                       </span>
-                    )}
+                    ) : '-'}
                   </td>
-                  <td>{programs.find(p => p.id === reg.programId)?.name || '-'}</td>
+                  <td>{reg.programs?.title || '-'}</td>
                   <td style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)' }}>
-                    {formatDate(reg.createdAt)}
+                    {formatDate(reg.created_at)}
                   </td>
                   <td>
                     {reg.pretestStatus === 'selesai' && pretestStyle ? (

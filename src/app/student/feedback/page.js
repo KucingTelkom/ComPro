@@ -1,14 +1,46 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { feedbacks, formatDateTime } from '@/lib/data';
+import { formatDateTime } from '@/lib/data';
 import { MessageSquare } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function StudentFeedbackPage() {
   const { user } = useAuth();
-  const studentFeedback = feedbacks
-    .filter(f => f.studentId === user?.id)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const [studentFeedback, setStudentFeedback] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const fetchFeedback = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('id')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        const { data } = await supabase
+          .from('feedbacks')
+          .select('*, admin:admin_id(name)')
+          .eq('student_id', studentData.id)
+          .order('created_at', { ascending: false });
+          
+        if (data) setStudentFeedback(data);
+      }
+      setLoading(false);
+    };
+
+    fetchFeedback();
+  }, [user]);
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat feedback...</div>;
+  }
 
   return (
     <div className="animate-fadeIn">
@@ -24,10 +56,10 @@ export default function StudentFeedbackPage() {
           {studentFeedback.map((fb) => (
             <div className="feedback-item" key={fb.id}>
               <div className="feedback-meta">
-                <span className="author">{fb.adminName}</span>
-                <span className="date">{formatDateTime(fb.createdAt)}</span>
+                <span className="author">{fb.admin?.name || 'Admin'}</span>
+                <span className="date">{formatDateTime(fb.created_at)}</span>
               </div>
-              <div className="feedback-content">{fb.content}</div>
+              <div className="feedback-content">{fb.message}</div>
             </div>
           ))}
         </div>

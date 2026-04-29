@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { materials, questionBanks } from '@/lib/data';
@@ -21,8 +21,8 @@ export default function StudentQuizPage() {
   const [score, setScore] = useState(null);
   const [currentPage, setCurrentPage] = useState(0);
 
-  // Get the questions for this quiz
-  const questions = (() => {
+  // Get the questions for this quiz (memoized so it doesn't shuffle on re-render)
+  const questions = useMemo(() => {
     if (!material) return [];
     if (material.quizQuestionIds && material.quizQuestionIds.length > 0) {
       const bank = questionBanks.find(b => b.programId === material.programId);
@@ -35,7 +35,7 @@ export default function StudentQuizPage() {
     const bank = questionBanks.find(b => b.programId === material.programId);
     if (!bank) return [];
     return [...bank.questions].sort(() => Math.random() - 0.5).slice(0, 20);
-  })();
+  }, [material]);
 
   const questionsPerPage = 5;
   const totalPages = Math.ceil(questions.length / questionsPerPage);

@@ -1,36 +1,96 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, use } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { tryouts, questionBanks, tryoutResults, students } from '@/lib/data';
 import { Clock, ChevronLeft, ChevronRight, CheckCircle, AlertCircle, ArrowLeft } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 const STORAGE_KEY = (id) => `tryout_answers_${id}`;
 
-export default function TryoutEnginePage() {
-  const { id } = useParams();
+export default function TryoutEnginePage({ params }) {
+  const { id } = use(params);
   const router = useRouter();
   const { user } = useAuth();
 
-  const tryout = tryouts.find(t => t.id === Number(id));
-  const student = students.find(s => s.id === user?.id);
-
-  const questions = (() => {
-    if (!tryout) return [];
-    const allQuestions = questionBanks.flatMap(b => b.questions);
-    return tryout.questionIds.map(qId => allQuestions.find(q => q.id === qId)).filter(Boolean);
-  })();
+  const [tryout, setTryout] = useState(null);
+  const [student, setStudent] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [attempt, setAttempt] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const [answers, setAnswers] = useState(() => {
     if (typeof window === 'undefined') return {};
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY(id)) || '{}'); } catch { return {}; }
   });
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [flagged, setFlagged] = useState({});
-  const [timeLeft, setTimeLeft] = useState(tryout ? tryout.durasiMenit * 60 : 0);
+  const [timeLeft, setTimeLeft] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    const fetchData = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        setStudent(studentData);
+        
+        const { data: tData } = await supabase
+          .from('tryouts')
+          .select('*, questions(*)')
+          .eq('id', id)
+          .single();
+          
+        if (tData) {
+          setTryout(tData);
+          setQuestions(tData.questions || []);
+          
+          // Check for existing attempt
+          const { data: attemptData } = await supabase
+            .from('tryout_attempts')
+            .select('*')
+            .eq('student_id', studentData.id)
+            .eq('tryout_id', tData.id)
+            .single();
+            
+          if (attemptData) {
+            if (attemptData.status === 'completed') {
+              router.replace(`/student/tryout/${id}/result`);
+              return;
+            } else {
+              setAttempt(attemptData);
+              const elapsed = Math.floor((new Date() - new Date(attemptData.start_time)) / 1000);
+              const remaining = Math.max(0, (tData.duration_minutes * 60) - elapsed);
+              setTimeLeft(remaining);
+            }
+          } else {
+            // Create new attempt
+            const { data: newAttempt } = await supabase
+              .from('tryout_attempts')
+              .insert({
+                student_id: studentData.id,
+                tryout_id: tData.id,
+                status: 'ongoing'
+              })
+              .select()
+              .single();
+            setAttempt(newAttempt);
+            setTimeLeft(tData.duration_minutes * 60);
+          }
+        }
+      }
+      setLoading(false);
+    };
+    fetchData();
+  }, [user, id, router]);
 
   // Auto-save answers
   useEffect(() => {
@@ -54,27 +114,51 @@ export default function TryoutEnginePage() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [submitted]);
 
-  const handleSubmit = useCallback(() => {
-    if (submitted) return;
+  const handleSubmit = useCallback(async () => {
+    if (submitted || isSubmitting || !student || !attempt) return;
+    setIsSubmitting(true);
+    
+    const supabase = createClient();
+    
     let correct = 0;
-    questions.forEach(q => { if (answers[q.id] === q.correctIndex) correct++; });
-    const score = Math.round((correct / questions.length) * 100);
-    tryoutResults.push({
-      id: Date.now(), tryoutId: tryout.id, studentId: user?.id,
-      score, jumlahBenar: correct, jumlahSoal: questions.length,
-      waktuMulai: new Date(Date.now() - (tryout.durasiMenit * 60 - timeLeft) * 1000).toISOString(),
-      waktuSelesai: new Date().toISOString(), answers: { ...answers },
+    const dbAnswers = questions.map(q => {
+      const selected = answers[q.id];
+      const is_correct = selected === q.correct_answer;
+      if (is_correct) correct++;
+      return {
+        attempt_id: attempt.id,
+        question_id: q.id,
+        selected_answer: selected || null,
+        is_correct
+      };
     });
+    
+    const score = Math.round((correct / questions.length) * 100);
+    
+    // Insert answers
+    if (dbAnswers.length > 0) {
+      await supabase.from('tryout_answers').insert(dbAnswers);
+    }
+    
+    // Update attempt
+    await supabase.from('tryout_attempts').update({
+      end_time: new Date().toISOString(),
+      score,
+      status: 'completed'
+    }).eq('id', attempt.id);
+
     localStorage.removeItem(STORAGE_KEY(id));
     setSubmitted(true);
-    router.push(`/student/tryout/${id}/result`);
-  }, [submitted, answers, questions, timeLeft]);
+    router.replace(`/student/tryout/${id}/result`);
+  }, [submitted, isSubmitting, answers, questions, student, attempt, id, router]);
 
   const formatTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const answeredCount = Object.keys(answers).length;
   const optionLabels = ['A', 'B', 'C', 'D'];
   const currentQ = questions[currentIdx];
   const isUrgent = timeLeft < 300;
+
+  if (loading) return <div style={{ padding: 'var(--space-10)', textAlign: 'center' }}>Memuat tryout...</div>;
 
   if (!tryout) return (
     <div style={{ textAlign: 'center', padding: 'var(--space-10)' }}>
@@ -90,8 +174,8 @@ export default function TryoutEnginePage() {
       {/* Header */}
       <div className="dashboard-header" style={{ marginBottom: 'var(--space-4)' }}>
         <div>
-          <h1 style={{ fontSize: 'var(--text-xl)' }}>{tryout.nama}</h1>
-          <p>{tryout.jenjang} · Kelas {tryout.kelas} · {tryout.mataPelajaran}</p>
+          <h1 style={{ fontSize: 'var(--text-xl)' }}>{tryout.title}</h1>
+          <p>{tryout.description || 'Tryout Online La Masia'}</p>
         </div>
         {/* Timer */}
         <div style={{
@@ -132,10 +216,12 @@ export default function TryoutEnginePage() {
                 {currentQ.text}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {currentQ.options.map((opt, i) => {
-                  const isSelected = answers[currentQ.id] === i;
+                {['A', 'B', 'C', 'D', 'E'].map((letter, idx) => {
+                  const optText = currentQ[`option_${letter.toLowerCase()}`];
+                  if (!optText) return null;
+                  const isSelected = answers[currentQ.id] === letter;
                   return (
-                    <button key={i} type="button" onClick={() => setAnswers(prev => ({ ...prev, [currentQ.id]: i }))}
+                    <button key={letter} type="button" onClick={() => setAnswers(prev => ({ ...prev, [currentQ.id]: letter }))}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
                         padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)',
@@ -150,8 +236,8 @@ export default function TryoutEnginePage() {
                         background: isSelected ? 'var(--primary)' : 'var(--cream-100)',
                         color: isSelected ? 'white' : 'var(--neutral-600)',
                         transition: 'all 0.15s',
-                      }}>{optionLabels[i]}</span>
-                      {opt}
+                      }}>{letter}</span>
+                      {optText}
                     </button>
                   );
                 })}
@@ -220,8 +306,10 @@ export default function TryoutEnginePage() {
               </p>
             )}
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setShowConfirm(false)}>Kembali</button>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSubmit}>Ya, Submit</button>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setShowConfirm(false)} disabled={isSubmitting}>Kembali</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSubmit} disabled={isSubmitting}>
+                {isSubmitting ? 'Memproses...' : 'Ya, Submit'}
+              </button>
             </div>
           </div>
         </div>

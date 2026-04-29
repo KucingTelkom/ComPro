@@ -1,29 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { students, programs, packages, formatCurrency, formatDate } from '@/lib/data';
+import { formatCurrency, formatDate } from '@/lib/data';
 import { RefreshCw, CheckCircle, AlertCircle, Clock, Package, Calendar, ArrowRight, Star, Sparkles, Check, Upload, QrCode, Building, CreditCard } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function StudentRenewPage() {
   const { user } = useAuth();
-  const student = students.find(s => s.id === user?.id);
-
-  const studentPrograms = programs.filter(p =>
-    student?.programIds?.includes(p.id) || student?.programId === p.id
-  );
-
-  // Expiry status
-  const expiryDate = student?.paketExpiry ? new Date(student.paketExpiry) : null;
-  const today = new Date();
-  const daysLeft = expiryDate ? Math.ceil((expiryDate - today) / (1000 * 60 * 60 * 24)) : null;
-  const isExpired = daysLeft !== null && daysLeft <= 0;
-  const isExpiringSoon = daysLeft !== null && daysLeft > 0 && daysLeft <= 30;
-
-  // Available packages for student's program(s)
-  const availablePackages = packages.filter(p =>
-    studentPrograms.some(sp => sp.id === p.programId)
-  );
+  
+  const [student, setStudent] = useState(null);
+  const [availablePackages, setAvailablePackages] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const [selectedPackageId, setSelectedPackageId] = useState(null);
   const [step, setStep] = useState(1); // 1: choose, 2: payment, 3: confirm
@@ -31,13 +19,77 @@ export default function StudentRenewPage() {
   const [paymentFile, setPaymentFile] = useState(null);
   const [paymentFileName, setPaymentFileName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitLoading, setSubmitLoading] = useState(false);
 
-  const selectedPkg = packages.find(p => p.id === selectedPackageId);
+  useEffect(() => {
+    if (!user) return;
+    
+    const fetchData = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*, programs(*)')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        setStudent(studentData);
+      }
+
+      // Fetch all programs as renewal options
+      const { data: programsData } = await supabase
+        .from('programs')
+        .select('*');
+        
+      if (programsData) {
+        setAvailablePackages(programsData);
+      }
+      setLoading(false);
+    };
+    
+    fetchData();
+  }, [user]);
+
+  const selectedPkg = availablePackages.find(p => p.id === selectedPackageId);
+
+  // Remaining sessions status
+  const remainingSessions = student?.remaining_sessions || 0;
+  const isExpired = remainingSessions <= 0;
+  const isExpiringSoon = remainingSessions > 0 && remainingSessions <= 3;
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (file) { setPaymentFile(file); setPaymentFileName(file.name); }
   };
+
+  const handleSubmit = async () => {
+    if (!paymentFile || !student || !selectedPkg) return;
+    setSubmitLoading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('student_id', student.id);
+      formData.append('program_id', selectedPkg.id);
+      formData.append('payment_proof', paymentFile);
+
+      const res = await fetch('/api/renew', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan pengajuan perpanjangan');
+
+      setSubmitted(true);
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
+
+  if (loading) return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat...</div>;
 
   if (submitted) {
     return (
@@ -45,10 +97,10 @@ export default function StudentRenewPage() {
         <CheckCircle size={72} style={{ color: 'var(--success)', marginBottom: 'var(--space-4)', display: 'block', margin: '0 auto var(--space-4)' }} />
         <h2 style={{ marginBottom: 'var(--space-2)' }}>Perpanjangan Terkirim!</h2>
         <p style={{ color: 'var(--neutral-600)', maxWidth: 400, margin: '0 auto var(--space-6)' }}>
-          Permintaan perpanjangan paket <strong>{selectedPkg?.nama}</strong> telah kami terima.
+          Permintaan perpanjangan paket <strong>{selectedPkg?.title}</strong> telah kami terima.
           Admin akan memverifikasi pembayaran dalam 1×24 jam.
         </p>
-        <button className="btn btn-primary" onClick={() => { setSubmitted(false); setStep(1); setSelectedPackageId(null); }}>
+        <button className="btn btn-primary" onClick={() => { setSubmitted(false); setStep(1); setSelectedPackageId(null); setPaymentFile(null); setPaymentFileName(''); }}>
           Selesai
         </button>
       </div>
@@ -67,26 +119,24 @@ export default function StudentRenewPage() {
       </div>
 
       {/* Expiry Banner */}
-      {expiryDate && (
-        <div style={{
-          padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', marginBottom: 'var(--space-6)',
-          display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-          background: isExpired ? 'rgba(239,68,68,0.06)' : isExpiringSoon ? 'rgba(234,179,8,0.06)' : 'rgba(34,197,94,0.06)',
-          border: `2px solid ${isExpired ? 'rgba(239,68,68,0.2)' : isExpiringSoon ? 'rgba(234,179,8,0.2)' : 'rgba(34,197,94,0.2)'}`,
-        }}>
-          {isExpired ? <AlertCircle size={24} style={{ color: '#ef4444', flexShrink: 0 }} />
-            : isExpiringSoon ? <Clock size={24} style={{ color: '#eab308', flexShrink: 0 }} />
-            : <CheckCircle size={24} style={{ color: '#22c55e', flexShrink: 0 }} />}
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: isExpired ? '#dc2626' : isExpiringSoon ? '#ca8a04' : '#16a34a' }}>
-              {isExpired ? 'Paket Sudah Habis' : isExpiringSoon ? `Paket berakhir dalam ${daysLeft} hari` : `Paket aktif hingga ${formatDate(student.paketExpiry)}`}
-            </div>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>
-              {isExpired ? 'Segera perpanjang agar akses materi tetap aktif' : isExpiringSoon ? 'Segera perpanjang sebelum habis untuk akses tidak terputus' : 'Perpanjang sekarang untuk mendapatkan akses lebih lama'}
-            </div>
+      <div style={{
+        padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', marginBottom: 'var(--space-6)',
+        display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+        background: isExpired ? 'rgba(239,68,68,0.06)' : isExpiringSoon ? 'rgba(234,179,8,0.06)' : 'rgba(34,197,94,0.06)',
+        border: `2px solid ${isExpired ? 'rgba(239,68,68,0.2)' : isExpiringSoon ? 'rgba(234,179,8,0.2)' : 'rgba(34,197,94,0.2)'}`,
+      }}>
+        {isExpired ? <AlertCircle size={24} style={{ color: '#ef4444', flexShrink: 0 }} />
+          : isExpiringSoon ? <Clock size={24} style={{ color: '#eab308', flexShrink: 0 }} />
+          : <CheckCircle size={24} style={{ color: '#22c55e', flexShrink: 0 }} />}
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: isExpired ? '#dc2626' : isExpiringSoon ? '#ca8a04' : '#16a34a' }}>
+            {isExpired ? 'Paket / Sesi Sudah Habis' : `Tersisa ${remainingSessions} sesi`}
+          </div>
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>
+            {isExpired ? 'Segera perpanjang agar akses jadwal tidak terputus' : isExpiringSoon ? 'Sesi hampir habis, beli program untuk top-up sesi' : 'Perpanjang sekarang untuk top-up sesi tambahan'}
           </div>
         </div>
-      )}
+      </div>
 
       {/* Step 1: Choose Package */}
       {step === 1 && (
@@ -104,41 +154,33 @@ export default function StudentRenewPage() {
                 return (
                   <div key={pkg.id} onClick={() => setSelectedPackageId(pkg.id)} style={{
                     borderRadius: 'var(--radius-lg)', cursor: 'pointer', position: 'relative', overflow: 'hidden',
-                    border: `2px solid ${isSelected ? 'var(--primary)' : pkg.isPopular ? 'rgba(139,115,85,0.3)' : 'var(--cream-200)'}`,
+                    border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--cream-200)'}`,
                     background: isSelected ? 'rgba(139,115,85,0.04)' : 'white',
                     transition: 'all 0.2s',
                     boxShadow: isSelected ? '0 0 0 3px rgba(139,115,85,0.15)' : 'none',
                     padding: 'var(--space-5)',
                   }}>
-                    {pkg.isPopular && (
-                      <div style={{ position: 'absolute', top: 0, right: 0, background: 'var(--primary)', color: 'white', padding: '4px 12px', borderRadius: '0 var(--radius-lg) 0 var(--radius-md)', fontSize: 'var(--text-xs)', fontWeight: 700 }}>
-                        ⭐ Populer
-                      </div>
-                    )}
-                    {pkg.isNew && !pkg.isPopular && (
-                      <div style={{ position: 'absolute', top: 0, right: 0, background: '#22c55e', color: 'white', padding: '4px 12px', borderRadius: '0 var(--radius-lg) 0 var(--radius-md)', fontSize: 'var(--text-xs)', fontWeight: 700 }}>
-                        ✨ Baru
-                      </div>
-                    )}
                     {isSelected && (
                       <div style={{ position: 'absolute', top: 12, left: 12, width: 22, height: 22, borderRadius: '50%', background: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Check size={13} style={{ color: 'white' }} />
                       </div>
                     )}
-                    <div style={{ paddingTop: (pkg.isPopular || pkg.isNew) ? 'var(--space-4)' : 0, marginBottom: 'var(--space-3)' }}>
-                      <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: 4 }}>{pkg.nama}</div>
-                      <div style={{ color: 'var(--neutral-400)', fontSize: 'var(--text-xs)' }}>{pkg.durasi} · {pkg.durasiHari} hari akses</div>
+                    <div style={{ marginBottom: 'var(--space-3)' }}>
+                      <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: 4 }}>{pkg.title}</div>
+                      <div style={{ color: 'var(--neutral-400)', fontSize: 'var(--text-xs)' }}>+{pkg.total_sessions} Sesi Tambahan</div>
                     </div>
                     <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)', marginBottom: 'var(--space-3)' }}>
-                      {formatCurrency(pkg.harga)}
+                      {formatCurrency(pkg.price)}
                     </div>
-                    <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-xs)', color: 'var(--neutral-600)' }}>
-                      {pkg.fitur.map((f, i) => (
-                        <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <Check size={12} style={{ color: 'var(--primary)', flexShrink: 0 }} /> {f}
-                        </li>
-                      ))}
-                    </ul>
+                    {pkg.features && (
+                      <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-xs)', color: 'var(--neutral-600)' }}>
+                        {pkg.features.map((f, i) => (
+                          <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <Check size={12} style={{ color: 'var(--primary)', flexShrink: 0 }} /> {f}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 );
               })}
@@ -159,9 +201,9 @@ export default function StudentRenewPage() {
           <div className="card card-cream" style={{ padding: 'var(--space-4)', marginBottom: 'var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
             <div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)', marginBottom: 2 }}>Paket dipilih</div>
-              <div style={{ fontWeight: 700 }}>{selectedPkg.nama}</div>
+              <div style={{ fontWeight: 700 }}>{selectedPkg.title}</div>
             </div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.harga)}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
           </div>
 
           {/* Payment method tabs */}
@@ -196,7 +238,7 @@ export default function StudentRenewPage() {
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--primary)' }}>{b.norek}</div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>a/n {b.an}</div>
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--primary)' }}>{formatCurrency(selectedPkg.harga)}</div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
                   </div>
                 ))}
               </div>
@@ -204,7 +246,7 @@ export default function StudentRenewPage() {
               <div style={{ textAlign: 'center', padding: 'var(--space-4)' }}>
                 <QrCode size={80} style={{ color: 'var(--primary)', margin: '0 auto var(--space-3)' }} />
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>Scan QRIS untuk membayar</div>
-                <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.harga)}</div>
+                <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
               </div>
             )}
           </div>
@@ -239,9 +281,9 @@ export default function StudentRenewPage() {
           <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-4)' }}>Konfirmasi Perpanjangan</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-5)' }}>
             {[
-              { label: 'Paket', value: selectedPkg.nama },
-              { label: 'Total Bayar', value: formatCurrency(selectedPkg.harga) },
-              { label: 'Durasi', value: `${selectedPkg.durasi} (${selectedPkg.durasiHari} hari)` },
+              { label: 'Paket', value: selectedPkg.title },
+              { label: 'Total Bayar', value: formatCurrency(selectedPkg.price) },
+              { label: 'Sesi Tambahan', value: `+${selectedPkg.total_sessions} Sesi` },
               { label: 'Metode', value: paymentMethod === 'transfer' ? 'Transfer Bank' : 'QRIS' },
               { label: 'Bukti', value: paymentFileName },
             ].map((r, i) => (
@@ -256,8 +298,8 @@ export default function StudentRenewPage() {
           </p>
           <div style={{ display: 'flex', gap: 'var(--space-3)', justifyContent: 'space-between' }}>
             <button className="btn btn-secondary" onClick={() => setStep(2)}>← Kembali</button>
-            <button className="btn btn-primary" onClick={() => setSubmitted(true)}>
-              <CheckCircle size={16} /> Kirim Perpanjangan
+            <button className="btn btn-primary" onClick={handleSubmit} disabled={submitLoading}>
+              {submitLoading ? 'Memproses...' : <><CheckCircle size={16} /> Kirim Perpanjangan</>}
             </button>
           </div>
         </div>

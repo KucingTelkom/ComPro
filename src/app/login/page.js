@@ -3,15 +3,16 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { GraduationCap, Mail, Lock, AlertCircle } from 'lucide-react';
+import { GraduationCap, Mail, Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
   const { login } = useAuth();
 
   const handleSubmit = async (e) => {
@@ -19,20 +20,28 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
 
-    // Simulate network delay
-    await new Promise(r => setTimeout(r, 500));
-
-    const result = login(email, password);
-    if (result.success) {
-      if (result.user.role === 'admin') {
-        router.push('/admin');
+    try {
+      console.log('Mencoba login dengan:', email);
+      const result = await login(email, password);
+      console.log('Hasil login:', result);
+      
+      if (result.success) {
+        if (result.user?.role === 'admin') {
+          console.log('Mengarahkan ke /admin');
+          router.push('/admin');
+        } else {
+          console.log('Mengarahkan ke /student');
+          router.push('/student');
+        }
       } else {
-        router.push('/student');
+        setError(result.error);
+        setLoading(false);
       }
-    } else {
-      setError(result.error);
+    } catch (err) {
+      console.error('Login error:', err);
+      setError('Terjadi kesalahan tidak terduga: ' + err.message);
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -83,15 +92,30 @@ export default function LoginPage() {
                 <Lock size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
                 Password
               </label>
-              <input
-                id="password"
-                type="password"
-                className="form-input"
-                placeholder="Masukkan password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="form-input"
+                  placeholder="Masukkan password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  style={{ paddingRight: '40px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  style={{
+                    position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', cursor: 'pointer', color: 'var(--neutral-400)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center'
+                  }}
+                  tabIndex="-1"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
             <button
               type="submit"

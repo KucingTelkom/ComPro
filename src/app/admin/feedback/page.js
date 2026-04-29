@@ -1,35 +1,66 @@
 'use client';
 
-import { useState } from 'react';
-import { students, feedbacks as initialFeedbacks, formatDateTime } from '@/lib/data';
+import { useState, useEffect } from 'react';
 import { Send, MessageSquare, User } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function FeedbackPage() {
+  const [students, setStudents] = useState([]);
   const [selectedStudent, setSelectedStudent] = useState('');
-  const [feedbackList, setFeedbackList] = useState(initialFeedbacks);
+  const [feedbackList, setFeedbackList] = useState([]);
   const [newFeedback, setNewFeedback] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const fetchAll = async () => {
+    setLoading(true);
+    const supabase = createClient();
+    
+    // Fetch students
+    const { data: stData } = await supabase.from('students').select('*, users(name, email), programs(title)');
+    if (stData) setStudents(stData);
+
+    // Fetch feedbacks
+    const { data: fbData } = await supabase.from('feedbacks').select('*, users(name)').order('created_at', { ascending: false });
+    if (fbData) setFeedbackList(fbData);
+    
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchAll();
+  }, []);
 
   const studentFeedback = selectedStudent
-    ? feedbackList.filter(f => f.studentId === Number(selectedStudent))
+    ? feedbackList.filter(f => f.student_id === Number(selectedStudent))
     : [];
 
   const selectedStudentData = students.find(s => s.id === Number(selectedStudent));
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!newFeedback.trim() || !selectedStudent) return;
 
-    const feedback = {
-      id: feedbackList.length + 1,
-      studentId: Number(selectedStudent),
-      adminId: 1,
-      adminName: 'Admin La Masia',
-      content: newFeedback.trim(),
-      createdAt: new Date().toISOString(),
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const payload = {
+      student_id: Number(selectedStudent),
+      admin_id: user?.id,
+      message: newFeedback.trim(),
     };
 
-    setFeedbackList(prev => [feedback, ...prev]);
+    const { data } = await supabase.from('feedbacks').insert(payload).select('*, users(name)').single();
+
+    if (data) {
+      setFeedbackList(prev => [data, ...prev]);
+    }
     setNewFeedback('');
+  };
+
+  const formatDateTime = (isoStr) => {
+    return new Date(isoStr).toLocaleDateString('id-ID', {
+      day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
   };
 
   return (
@@ -67,11 +98,11 @@ export default function FeedbackPage() {
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontWeight: 600, fontSize: 'var(--text-sm)', flexShrink: 0
                 }}>
-                  {student.name.charAt(0)}
+                  {student.users?.name?.charAt(0) || '?'}
                 </div>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{student.name}</div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{student.programName}</div>
+                  <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{student.users?.name || 'Unknown'}</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{student.programs?.title || 'Belum ada program'}</div>
                 </div>
               </button>
             ))}
@@ -91,7 +122,7 @@ export default function FeedbackPage() {
               {/* New Feedback Form */}
               <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-4)' }}>
                 <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--text-base)', marginBottom: 'var(--space-3)' }}>
-                  Feedback untuk {selectedStudentData?.name}
+                  Feedback untuk {selectedStudentData?.users?.name || 'Siswa'}
                 </h3>
                 <form onSubmit={handleSubmit}>
                   <textarea
@@ -103,7 +134,7 @@ export default function FeedbackPage() {
                     required
                   />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--space-3)' }}>
-                    <button type="submit" className="btn btn-primary">
+                    <button type="submit" className="btn btn-primary" disabled={loading}>
                       <Send size={16} /> Kirim Feedback
                     </button>
                   </div>
@@ -119,10 +150,10 @@ export default function FeedbackPage() {
                   {studentFeedback.map((fb) => (
                     <div className="feedback-item" key={fb.id}>
                       <div className="feedback-meta">
-                        <span className="author">{fb.adminName}</span>
-                        <span className="date">{formatDateTime(fb.createdAt)}</span>
+                        <span className="author">{fb.users?.name || 'Admin'}</span>
+                        <span className="date">{formatDateTime(fb.created_at)}</span>
                       </div>
-                      <div className="feedback-content">{fb.content}</div>
+                      <div className="feedback-content">{fb.message}</div>
                     </div>
                   ))}
                 </div>

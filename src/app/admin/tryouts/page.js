@@ -1,70 +1,109 @@
 'use client';
 
-import { useState } from 'react';
-import { tryouts as initialTryouts, questionBanks, getKelasForJenjang, getMataPelajaranList, getFilteredQuestions, formatDate } from '@/lib/data';
+import { useState, useEffect } from 'react';
+import { getKelasForJenjang, getMataPelajaranList, formatDate } from '@/lib/data';
 import { ClipboardList, Plus, X, Pencil, Trash2, Calendar, Clock, BookOpen, Search } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function AdminTryoutsPage() {
-  const [tryouts, setTryouts] = useState(initialTryouts);
+  const [tryouts, setTryouts] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState({
-    nama: '', jenjang: '', kelas: '', mataPelajaran: '',
-    jumlahSoal: 20, durasiMenit: 45,
-    tanggalBuka: '', tanggalTutup: '', isActive: true, autoSelect: true,
+    title: '', jenjang: '', kelas: '', mata_pelajaran: '', program_id: '',
+    jumlahSoal: 20, duration_minutes: 45,
+    start_time: '', end_time: '', is_active: true, autoSelect: true,
   });
 
   const kelasOptions = form.jenjang ? getKelasForJenjang(form.jenjang) : [];
   const mapelOptions = form.jenjang ? getMataPelajaranList(form.jenjang) : [];
-  const availableQ = form.jenjang ? getFilteredQuestions(form.jenjang, form.kelas ? Number(form.kelas) : null, form.mataPelajaran || null) : [];
+
+  const fetchTryouts = async () => {
+    setLoading(true);
+    const supabase = createClient();
+    
+    const { data: progData } = await supabase.from('programs').select('*');
+    if (progData) setPrograms(progData);
+
+    const { data: tryoutData } = await supabase.from('tryouts').select('*, questions(count)').order('created_at', { ascending: false });
+    if (tryoutData) {
+      setTryouts(tryoutData.map(t => ({
+        ...t,
+        jumlahSoal: t.questions?.[0]?.count || 0
+      })));
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchTryouts();
+  }, []);
 
   const resetForm = () => {
-    setForm({ nama: '', jenjang: '', kelas: '', mataPelajaran: '', jumlahSoal: 20, durasiMenit: 45, tanggalBuka: '', tanggalTutup: '', isActive: true, autoSelect: true });
+    setForm({ title: '', jenjang: '', kelas: '', mata_pelajaran: '', program_id: '', jumlahSoal: 20, duration_minutes: 45, start_time: '', end_time: '', is_active: true, autoSelect: true });
     setEditTarget(null);
     setShowForm(false);
   };
 
-  const handleSave = () => {
-    if (!form.nama || !form.jenjang || !form.kelas || !form.tanggalBuka || !form.tanggalTutup) return;
-    const selectedQ = form.autoSelect
-      ? availableQ.sort(() => Math.random() - 0.5).slice(0, Math.min(Number(form.jumlahSoal), availableQ.length)).map(q => q.id)
-      : availableQ.slice(0, Math.min(Number(form.jumlahSoal), availableQ.length)).map(q => q.id);
+  const handleSave = async () => {
+    if (!form.title || !form.jenjang || !form.kelas || !form.start_time || !form.end_time || !form.program_id) return;
+    
+    const supabase = createClient();
+    
+    const tryoutData = {
+      title: form.title,
+      program_id: Number(form.program_id),
+      jenjang: form.jenjang,
+      kelas: Number(form.kelas),
+      mata_pelajaran: form.mata_pelajaran,
+      duration_minutes: Number(form.duration_minutes),
+      start_time: new Date(form.start_time).toISOString(),
+      end_time: new Date(form.end_time).toISOString(),
+      is_active: form.is_active
+    };
 
     if (editTarget) {
-      setTryouts(prev => prev.map(t => t.id === editTarget.id ? {
-        ...t, nama: form.nama, jenjang: form.jenjang, kelas: Number(form.kelas),
-        mataPelajaran: form.mataPelajaran, jumlahSoal: Number(form.jumlahSoal),
-        durasiMenit: Number(form.durasiMenit), tanggalBuka: new Date(form.tanggalBuka).toISOString(),
-        tanggalTutup: new Date(form.tanggalTutup).toISOString(), isActive: form.isActive,
-        questionIds: selectedQ,
-      } : t));
+      await supabase.from('tryouts').update(tryoutData).eq('id', editTarget.id);
     } else {
-      setTryouts(prev => [...prev, {
-        id: Date.now(), nama: form.nama, jenjang: form.jenjang, kelas: Number(form.kelas),
-        mataPelajaran: form.mataPelajaran, jumlahSoal: Number(form.jumlahSoal),
-        durasiMenit: Number(form.durasiMenit), tanggalBuka: new Date(form.tanggalBuka).toISOString(),
-        tanggalTutup: new Date(form.tanggalTutup).toISOString(), isActive: form.isActive,
-        questionIds: selectedQ,
-      }]);
+      const { data: newTryout } = await supabase.from('tryouts').insert(tryoutData).select().single();
+      if (newTryout && form.autoSelect) {
+        // Generate mock questions for the new tryout
+        const mockQuestions = Array.from({ length: Number(form.jumlahSoal) }).map((_, i) => ({
+          tryout_id: newTryout.id,
+          question_text: `Pertanyaan contoh ${i + 1} untuk ${form.title}`,
+          option_a: 'Jawaban A',
+          option_b: 'Jawaban B',
+          option_c: 'Jawaban C',
+          option_d: 'Jawaban D',
+          option_e: 'Jawaban E',
+          correct_answer: ['A', 'B', 'C', 'D', 'E'][Math.floor(Math.random() * 5)],
+          explanation: 'Ini adalah penjelasan contoh.',
+        }));
+        await supabase.from('questions').insert(mockQuestions);
+      }
     }
+    fetchTryouts();
     resetForm();
   };
 
   const startEdit = (t) => {
     setEditTarget(t);
     setForm({
-      nama: t.nama, jenjang: t.jenjang, kelas: String(t.kelas), mataPelajaran: t.mataPelajaran,
-      jumlahSoal: t.jumlahSoal, durasiMenit: t.durasiMenit,
-      tanggalBuka: t.tanggalBuka.slice(0, 16), tanggalTutup: t.tanggalTutup.slice(0, 16),
-      isActive: t.isActive, autoSelect: true,
+      title: t.title, jenjang: t.jenjang, kelas: String(t.kelas), mata_pelajaran: t.mata_pelajaran, program_id: String(t.program_id),
+      jumlahSoal: t.jumlahSoal, duration_minutes: t.duration_minutes,
+      start_time: t.start_time ? t.start_time.slice(0, 16) : '', end_time: t.end_time ? t.end_time.slice(0, 16) : '',
+      is_active: t.is_active, autoSelect: false,
     });
     setShowForm(true);
   };
 
   const isNowOpen = (t) => {
     const now = new Date();
-    return new Date(t.tanggalBuka) <= now && now <= new Date(t.tanggalTutup);
+    return new Date(t.start_time) <= now && now <= new Date(t.end_time);
   };
 
   return (
@@ -95,12 +134,19 @@ export default function AdminTryoutsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div className="form-group">
                 <label className="form-label">Nama Tryout *</label>
-                <input className="form-input" value={form.nama} onChange={e => setForm({...form, nama: e.target.value})} placeholder="e.g. Tryout Matematika SD Kelas 5" />
+                <input className="form-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} placeholder="e.g. Tryout Matematika SD Kelas 5" />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Program *</label>
+                <select className="form-input" value={form.program_id} onChange={e => setForm({...form, program_id: e.target.value})}>
+                  <option value="">Pilih Program</option>
+                  {programs.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Jenjang *</label>
-                  <select className="form-input" value={form.jenjang} onChange={e => setForm({...form, jenjang: e.target.value, kelas: '', mataPelajaran: ''})}>
+                  <select className="form-input" value={form.jenjang} onChange={e => setForm({...form, jenjang: e.target.value, kelas: '', mata_pelajaran: ''})}>
                     <option value="">Pilih</option>
                     <option value="SD">SD</option><option value="SMP">SMP</option><option value="SMA">SMA</option>
                   </select>
@@ -114,7 +160,7 @@ export default function AdminTryoutsPage() {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Mata Pelajaran</label>
-                  <select className="form-input" value={form.mataPelajaran} onChange={e => setForm({...form, mataPelajaran: e.target.value})} disabled={!form.jenjang}>
+                  <select className="form-input" value={form.mata_pelajaran} onChange={e => setForm({...form, mata_pelajaran: e.target.value})} disabled={!form.jenjang}>
                     <option value="">Semua</option>
                     {mapelOptions.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
@@ -123,36 +169,38 @@ export default function AdminTryoutsPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Jumlah Soal</label>
-                  <input className="form-input" type="number" min={5} max={50} value={form.jumlahSoal} onChange={e => setForm({...form, jumlahSoal: e.target.value})} />
-                  {form.jenjang && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginTop: 4 }}>Tersedia: {availableQ.length} soal</div>}
+                  <input className="form-input" type="number" min={5} max={50} value={form.jumlahSoal} onChange={e => setForm({...form, jumlahSoal: e.target.value})} disabled={!!editTarget} />
+                  {!!editTarget && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginTop: 4 }}>Jumlah soal tidak bisa diedit setelah dibuat</div>}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Durasi (menit)</label>
-                  <input className="form-input" type="number" min={5} max={180} value={form.durasiMenit} onChange={e => setForm({...form, durasiMenit: e.target.value})} />
+                  <input className="form-input" type="number" min={5} max={180} value={form.duration_minutes} onChange={e => setForm({...form, duration_minutes: e.target.value})} />
                 </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Tanggal Buka *</label>
-                  <input className="form-input" type="datetime-local" value={form.tanggalBuka} onChange={e => setForm({...form, tanggalBuka: e.target.value})} />
+                  <input className="form-input" type="datetime-local" value={form.start_time} onChange={e => setForm({...form, start_time: e.target.value})} />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Tanggal Tutup *</label>
-                  <input className="form-input" type="datetime-local" value={form.tanggalTutup} onChange={e => setForm({...form, tanggalTutup: e.target.value})} />
+                  <input className="form-input" type="datetime-local" value={form.end_time} onChange={e => setForm({...form, end_time: e.target.value})} />
                 </div>
               </div>
+              {!editTarget && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                  <input type="checkbox" checked={form.autoSelect} onChange={e => setForm({...form, autoSelect: e.target.checked})} />
+                  Generate soal acak
+                </label>
+              )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                <input type="checkbox" checked={form.autoSelect} onChange={e => setForm({...form, autoSelect: e.target.checked})} />
-                Pilih soal secara acak dari bank soal
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                <input type="checkbox" checked={form.isActive} onChange={e => setForm({...form, isActive: e.target.checked})} />
+                <input type="checkbox" checked={form.is_active} onChange={e => setForm({...form, is_active: e.target.checked})} />
                 Aktifkan tryout
               </label>
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-5)' }}>
               <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSave}
-                disabled={!form.nama || !form.jenjang || !form.kelas || !form.tanggalBuka || !form.tanggalTutup}>
+                disabled={!form.title || !form.jenjang || !form.kelas || !form.start_time || !form.end_time || !form.program_id}>
                 {editTarget ? 'Simpan Perubahan' : 'Buat Tryout'}
               </button>
               <button className="btn btn-secondary" onClick={resetForm}>Batal</button>
@@ -163,22 +211,24 @@ export default function AdminTryoutsPage() {
 
       {/* Tryout List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-        {tryouts.map(t => (
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: 'var(--space-10)' }}>Memuat data tryout...</div>
+        ) : tryouts.map(t => (
           <div key={t.id} className="card" style={{ padding: 'var(--space-4)', border: `1px solid ${isNowOpen(t) ? 'rgba(34,197,94,0.3)' : 'var(--cream-200)'}` }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
               <div>
                 <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
                   <span style={{ background: 'var(--primary)', color: 'white', padding: '2px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700 }}>{t.jenjang} · Kelas {t.kelas}</span>
-                  {t.mataPelajaran && <span style={{ background: 'var(--cream-100)', color: 'var(--neutral-600)', padding: '2px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 600 }}>{t.mataPelajaran}</span>}
-                  <span style={{ padding: '2px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700, background: isNowOpen(t) ? 'rgba(34,197,94,0.1)' : t.isActive ? 'rgba(234,179,8,0.1)' : 'var(--cream-50)', color: isNowOpen(t) ? '#16a34a' : t.isActive ? '#ca8a04' : 'var(--neutral-400)' }}>
-                    {isNowOpen(t) ? '● Sedang Buka' : t.isActive ? 'Terjadwal' : 'Nonaktif'}
+                  {t.mata_pelajaran && <span style={{ background: 'var(--cream-100)', color: 'var(--neutral-600)', padding: '2px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 600 }}>{t.mata_pelajaran}</span>}
+                  <span style={{ padding: '2px 10px', borderRadius: '999px', fontSize: 'var(--text-xs)', fontWeight: 700, background: isNowOpen(t) ? 'rgba(34,197,94,0.1)' : t.is_active ? 'rgba(234,179,8,0.1)' : 'var(--cream-50)', color: isNowOpen(t) ? '#16a34a' : t.is_active ? '#ca8a04' : 'var(--neutral-400)' }}>
+                    {isNowOpen(t) ? '● Sedang Buka' : t.is_active ? 'Terjadwal' : 'Nonaktif'}
                   </span>
                 </div>
-                <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-2)' }}>{t.nama}</h3>
+                <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-2)' }}>{t.title}</h3>
                 <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', flexWrap: 'wrap' }}>
                   <span><BookOpen size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.jumlahSoal} soal</span>
-                  <span><Clock size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.durasiMenit} menit</span>
-                  <span><Calendar size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> {formatDate(t.tanggalBuka)} – {formatDate(t.tanggalTutup)}</span>
+                  <span><Clock size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.duration_minutes} menit</span>
+                  <span><Calendar size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> {formatDate(t.start_time)} – {formatDate(t.end_time)}</span>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
@@ -188,7 +238,7 @@ export default function AdminTryoutsPage() {
             </div>
           </div>
         ))}
-        {tryouts.length === 0 && (
+        {!loading && tryouts.length === 0 && (
           <div style={{ textAlign: 'center', padding: 'var(--space-10)', color: 'var(--neutral-400)' }}>
             <ClipboardList size={48} style={{ opacity: 0.4, marginBottom: 'var(--space-3)' }} />
             <p>Belum ada tryout. Buat tryout pertama sekarang!</p>
@@ -203,12 +253,17 @@ export default function AdminTryoutsPage() {
             <Trash2 size={40} style={{ color: 'var(--error)', marginBottom: 'var(--space-3)' }} />
             <h3 style={{ marginBottom: 'var(--space-2)' }}>Hapus Tryout?</h3>
             <p style={{ color: 'var(--neutral-500)', marginBottom: 'var(--space-5)', fontSize: 'var(--text-sm)' }}>
-              "{deleteTarget.nama}" akan dihapus permanen.
+              "{deleteTarget.title}" akan dihapus permanen.
             </p>
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
               <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setDeleteTarget(null)}>Batal</button>
               <button className="btn btn-primary" style={{ flex: 1, background: 'var(--error)', borderColor: 'var(--error)' }}
-                onClick={() => { setTryouts(p => p.filter(t => t.id !== deleteTarget.id)); setDeleteTarget(null); }}>Hapus</button>
+                onClick={async () => { 
+                  const supabase = createClient();
+                  await supabase.from('tryouts').delete().eq('id', deleteTarget.id);
+                  fetchTryouts();
+                  setDeleteTarget(null); 
+                }}>Hapus</button>
             </div>
           </div>
         </div>

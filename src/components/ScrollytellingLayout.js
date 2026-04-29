@@ -128,9 +128,9 @@ export default function ScrollytellingLayout() {
       </div>
 
       {/* Debug Info */}
-      <div style={{ position: 'fixed', bottom: 10, left: 10, background: 'red', color: 'white', padding: '10px', zIndex: 9999 }}>
+      {/* <div style={{ position: 'fixed', bottom: 10, left: 10, background: 'red', color: 'white', padding: '10px', zIndex: 9999 }}>
         Scroll Progress: <motion.span>{scrollYProgress}</motion.span>
-      </div>
+      </div> */}
     </div>
   );
 }

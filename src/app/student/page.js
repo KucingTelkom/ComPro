@@ -1,27 +1,81 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
-import { students, studentSchedules, materials, feedbacks, programs, packages, formatDateTime } from '@/lib/data';
+import { formatDateTime } from '@/lib/data';
 import { Calendar, BookOpen, MessageSquare, ArrowRight, Clock, Lock, Unlock, Sparkles, Package, RefreshCw, AlertCircle } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function StudentDashboard() {
   const { user } = useAuth();
-  const student = students.find(s => s.id === user?.id);
-  const schedule = studentSchedules.filter(s => s.studentId === user?.id);
-  const studentMaterials = materials.filter(m => 
-    m.assignedStudentIds && m.assignedStudentIds.includes(user?.id)
-  );
-  const unlockedMaterials = studentMaterials.filter(m => !m.isLocked);
-  const studentFeedback = feedbacks.filter(f => f.studentId === user?.id);
-  const latestFeedback = studentFeedback[0];
-  const studentPrograms = programs.filter(p => student?.programIds?.includes(p.id));
+  const [student, setStudent] = useState(null);
+  const [schedule, setSchedule] = useState([]);
+  const [studentMaterials, setStudentMaterials] = useState([]);
+  const [studentFeedback, setStudentFeedback] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const sessionPercent = student ? Math.round((student.remainingSessions / student.totalSessions) * 100) : 0;
+  useEffect(() => {
+    if (!user) return;
+
+    const fetchDashboardData = async () => {
+      const supabase = createClient();
+      
+      // 1. Fetch Student Data & Programs
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*, programs(*)')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        setStudent(studentData);
+
+        // 2. Fetch Schedules
+        const { data: scheduleData } = await supabase
+          .from('schedules')
+          .select('*')
+          .eq('program_id', studentData.program_id);
+        
+        if (scheduleData) setSchedule(scheduleData);
+
+        // 3. Fetch Materials
+        const { data: matData } = await supabase
+          .from('materials')
+          .select('*')
+          .eq('program_id', studentData.program_id);
+          
+        if (matData) setStudentMaterials(matData);
+
+        // 4. Fetch Feedbacks
+        const { data: fbData } = await supabase
+          .from('feedbacks')
+          .select('*, admin:admin_id(name)')
+          .eq('student_id', studentData.id)
+          .order('created_at', { ascending: false });
+          
+        if (fbData) setStudentFeedback(fbData);
+      }
+      
+      setLoading(false);
+    };
+
+    fetchDashboardData();
+  }, [user]);
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat data dashboard...</div>;
+  }
+
+  const unlockedMaterials = studentMaterials.filter(m => !m.is_locked);
+  const latestFeedback = studentFeedback[0];
+  const studentPrograms = student?.programs ? [student.programs] : [];
+
+  const sessionPercent = student && student.programs?.total_sessions ? Math.round((student.remaining_sessions / student.programs.total_sessions) * 100) : 0;
   const sessionColor = sessionPercent <= 15 ? 'var(--error)' : sessionPercent <= 40 ? 'var(--warning)' : 'var(--success)';
 
-  // Package expiry
-  const expiryDate = student?.paketExpiry ? new Date(student.paketExpiry) : null;
+  // Package expiry (if supported in DB)
+  const expiryDate = student?.paket_expiry ? new Date(student.paket_expiry) : null;
   const today = new Date();
   const daysLeft = expiryDate ? Math.ceil((expiryDate - today) / (1000 * 60 * 60 * 24)) : null;
   const isExpired = daysLeft !== null && daysLeft <= 0;
@@ -61,7 +115,7 @@ export default function StudentDashboard() {
               padding: '4px 12px', borderRadius: '999px',
               fontSize: 'var(--text-sm)', fontWeight: 500
             }}>
-              {p.name}
+              {p.title}
             </span>
           ))}
         </div>
@@ -77,9 +131,9 @@ export default function StudentDashboard() {
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
               <div className="stat-card-value" style={{ color: sessionColor }}>
-                {student?.remainingSessions ?? 0}
+                {student?.remaining_sessions ?? 0}
               </div>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>/ {student?.totalSessions ?? 0} sesi</span>
+              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>/ {student?.programs?.total_sessions ?? 0} sesi</span>
             </div>
             <div className="stat-card-label">Sisa Sesi</div>
             {/* Progress Bar */}
@@ -168,13 +222,13 @@ export default function StudentDashboard() {
                   textAlign: 'center', flexShrink: 0
                 }}>
                   <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--primary)', textTransform: 'uppercase' }}>
-                    {sch.dayOfWeek.slice(0, 3)}
+                    {sch.day_of_week ? sch.day_of_week.slice(0, 3) : 'HRI'}
                   </div>
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{sch.subject}</div>
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Clock size={10} /> {sch.startTime} - {sch.endTime}
+                    <Clock size={10} /> {sch.start_time ? (formatDateTime(sch.start_time).split(',')[1] || formatDateTime(sch.start_time)) : ''} - {sch.end_time ? (formatDateTime(sch.end_time).split(',')[1] || formatDateTime(sch.end_time)) : ''}
                   </div>
                 </div>
               </div>
@@ -193,14 +247,14 @@ export default function StudentDashboard() {
           {latestFeedback ? (
             <div className="feedback-item" style={{ margin: 0 }}>
               <div className="feedback-meta">
-                <span className="author">{latestFeedback.adminName}</span>
-                <span className="date">{formatDateTime(latestFeedback.createdAt)}</span>
+                <span className="author">{latestFeedback.admin?.name || 'Admin'}</span>
+                <span className="date">{formatDateTime(latestFeedback.created_at)}</span>
               </div>
               <div className="feedback-content" style={{
                 display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical',
                 overflow: 'hidden'
               }}>
-                {latestFeedback.content}
+                {latestFeedback.message}
               </div>
             </div>
           ) : (
@@ -221,13 +275,13 @@ export default function StudentDashboard() {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--space-3)' }}>
           {studentMaterials.slice(0, 4).map((mat) => (
-            <div key={mat.id} className={`material-card ${mat.isLocked ? 'locked' : ''}`}>
+            <div key={mat.id} className={`material-card ${mat.is_locked ? 'locked' : ''}`}>
               <div className={`material-icon ${mat.type}`}>
-                {mat.isLocked ? <Lock size={18} /> : <BookOpen size={18} />}
+                {mat.is_locked ? <Lock size={18} /> : <BookOpen size={18} />}
               </div>
               <div className="material-info">
                 <h4>{mat.title}</h4>
-                <p>{mat.isLocked ? 'Terkunci' : 'Tersedia'}</p>
+                <p>{mat.is_locked ? 'Terkunci' : 'Tersedia'}</p>
               </div>
             </div>
           ))}

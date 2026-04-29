@@ -103,9 +103,37 @@ export default function RegisterPage() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitted(true);
+    if (!formData.paymentFile) {
+      alert('Silakan upload bukti pembayaran');
+      return;
+    }
+
+    try {
+      const form = new FormData();
+      form.append('fullName', formData.fullName);
+      form.append('email', formData.email);
+      form.append('phone', formData.phone);
+      form.append('programId', formData.programId);
+      form.append('file', formData.paymentFile);
+      // We can also send jenjang, kelas, pretest score, package type, etc.
+
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        body: form
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        alert('Gagal mendaftar: ' + errorData.error);
+        return;
+      }
+
+      setSubmitted(true);
+    } catch (err) {
+      alert('Terjadi kesalahan sistem');
+    }
   };
 
   const allPretestAnswered = pretestQuestions.length > 0 &&

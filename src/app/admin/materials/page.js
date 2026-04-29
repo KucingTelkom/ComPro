@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { materials as initialMaterials, programs, students, formatDateTime, getRandomQuestions, getKelasForJenjang } from '@/lib/data';
+import { useState, useEffect } from 'react';
 import {
   Lock, Unlock, FileText, Video, Brain, Plus, Search, Upload,
   Users, X, CheckSquare, Square, UserCheck, Pencil, Trash2,
   CalendarClock, Clock, Calendar
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
+import { getKelasForJenjang } from '@/lib/data';
 
 const typeIcons = {
   document: FileText,
@@ -21,15 +22,11 @@ const typeLabels = {
 };
 
 // ─── Reusable: Student Selector ────────────────────────────────────────────
-function StudentSelector({ programId, kelas, selectedStudents, onChange }) {
+function StudentSelector({ programId, students, selectedStudents, onChange }) {
   let allStudents = [];
   if (programId) {
-    allStudents = students.filter(s => s.programIds?.includes(Number(programId)) || s.programId === Number(programId));
+    allStudents = students.filter(s => s.program_id === Number(programId));
     if (allStudents.length === 0) allStudents = students; // fallback
-    
-    if (kelas) {
-      allStudents = allStudents.filter(s => String(s.kelas) === String(kelas));
-    }
   }
 
   const allSelected =
@@ -130,11 +127,11 @@ function StudentSelector({ programId, kelas, selectedStudents, onChange }) {
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     color: 'var(--primary)', fontWeight: 700, fontSize: 'var(--text-sm)',
                   }}>
-                    {s.name.charAt(0)}
+                    {s.users?.name?.charAt(0) || '?'}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: sel ? 600 : 500, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{s.name}</div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{s.email}</div>
+                    <div style={{ fontWeight: sel ? 600 : 500, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{s.users?.name || 'Unknown'}</div>
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{s.users?.email}</div>
                   </div>
                   {sel && <UserCheck size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
                 </label>
@@ -244,7 +241,7 @@ function ScheduleModal({ material, onClose, onSave }) {
 }
 
 // ─── Modal: Edit Materi ─────────────────────────────────────────────────────
-function EditModal({ material, onClose, onSave }) {
+function EditModal({ material, onClose, onSave, programs, students }) {
   const [form, setForm] = useState({
     title: material.title,
     programId: String(material.programId),
@@ -262,7 +259,6 @@ function EditModal({ material, onClose, onSave }) {
     onSave({
       title: form.title,
       programId: Number(form.programId),
-      kelas: form.kelas ? Number(form.kelas) : null,
       type: form.type,
       assignedStudentIds: form.selectedStudents,
     });
@@ -306,25 +302,11 @@ function EditModal({ material, onClose, onSave }) {
               >
                 <option value="">Pilih Program</option>
                 {programs.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
+                  <option key={p.id} value={p.id}>{p.title}</option>
                 ))}
               </select>
             </div>
-            {form.programId && (
-              <div className="form-group">
-                <label className="form-label">Kelas (Opsional)</label>
-                <select
-                  className="form-select"
-                  value={form.kelas}
-                  onChange={e => setForm({ ...form, kelas: e.target.value, selectedStudents: [] })}
-                >
-                  <option value="">Semua Kelas</option>
-                  {availableClasses.map(k => (
-                    <option key={k} value={k}>Kelas {k}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+
             <div className="form-group">
               <label className="form-label">Tipe</label>
               <select
@@ -341,7 +323,7 @@ function EditModal({ material, onClose, onSave }) {
 
           <StudentSelector
             programId={form.programId}
-            kelas={form.kelas}
+            students={students}
             selectedStudents={form.selectedStudents}
             onChange={sel => setForm({ ...form, selectedStudents: sel })}
           />
@@ -415,8 +397,8 @@ function DeleteModal({ material, onClose, onConfirm }) {
 }
 
 // ─── Modal: Lihat Penerima ──────────────────────────────────────────────────
-function RecipientsModal({ material, onClose }) {
-  const recipients = students.filter(s => (material.assignedStudentIds || []).includes(s.id));
+function RecipientsModal({ material, onClose, students }) {
+  const recipients = students?.filter(s => (material.assignedStudentIds || []).includes(s.id));
   return (
     <div className="modal-overlay" id="view-recipients-modal">
       <div className="modal-content animate-slideUp" style={{ maxWidth: 480 }}>
@@ -441,10 +423,10 @@ function RecipientsModal({ material, onClose }) {
                 background: 'rgba(139,115,85,0.12)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: 'var(--primary)', fontWeight: 700, fontSize: 'var(--text-sm)', flexShrink: 0,
-              }}>{s.name.charAt(0)}</div>
+              }}>{s.users?.name?.charAt(0) || '?'}</div>
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{s.name}</div>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{s.email}</div>
+                <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)' }}>{s.users?.name || 'Unknown'}</div>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>{s.users?.email}</div>
               </div>
               <span className="badge badge-approved" style={{ fontSize: 'var(--text-xs)' }}>✓ Dikirim</span>
             </div>
@@ -471,15 +453,17 @@ function RecipientsModal({ material, onClose }) {
 
 // ─── Halaman Utama ──────────────────────────────────────────────────────────
 export default function MaterialsPage() {
-  const [materialsData, setMaterialsData] = useState(initialMaterials);
+  const [materialsData, setMaterialsData] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [students, setStudents] = useState([]);
   const [selectedProgramId, setSelectedProgramId] = useState(1);
-  const [kelasFilter, setKelasFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
 
   // Add form state
   const [showAdd, setShowAdd] = useState(false);
   const [newMaterial, setNewMaterial] = useState({
-    title: '', programId: '', kelas: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: ''
+    title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: ''
   });
 
   // Modal states
@@ -488,65 +472,121 @@ export default function MaterialsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [viewRecipients, setViewRecipients] = useState(null);
 
+  const fetchMaterialsData = async () => {
+    setLoading(true);
+    const supabase = createClient();
+
+    // Fetch programs
+    const { data: progData } = await supabase.from('programs').select('*').order('id');
+    if (progData) {
+      setPrograms(progData);
+      if (progData.length > 0 && !selectedProgramId) setSelectedProgramId(progData[0].id);
+    }
+
+    // Fetch students
+    const { data: stData } = await supabase.from('students').select('*, users(name, email)');
+    if (stData) setStudents(stData);
+
+    // Fetch materials + material_access
+    const { data: matData } = await supabase.from('materials').select('*, material_access(student_id)').order('created_at', { ascending: false });
+    if (matData) {
+      setMaterialsData(matData.map(m => ({
+        ...m,
+        assignedStudentIds: m.material_access.map(a => a.student_id)
+      })));
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchMaterialsData();
+  }, []);
+
   const filtered = materialsData.filter(m => {
-    const matchProg = m.programId === Number(selectedProgramId);
-    const matchKelas = kelasFilter === 'all' || m.kelas === Number(kelasFilter);
-    
+    const matchProg = m.program_id === Number(selectedProgramId);
+
     const searchLower = search.toLowerCase();
     const matchTitle = m.title.toLowerCase().includes(searchLower);
-    
-    const assignedStudents = students.filter(s => (m.assignedStudentIds || []).includes(s.id));
-    const matchStudent = assignedStudents.some(s => s.name.toLowerCase().includes(searchLower));
 
-    return matchProg && matchKelas && (matchTitle || matchStudent);
+    const assignedStudents = students.filter(s => (m.assignedStudentIds || []).includes(s.id));
+    const matchStudent = assignedStudents.some(s => s.users?.name?.toLowerCase().includes(searchLower));
+
+    return matchProg && (matchTitle || matchStudent);
   });
 
   const currentProgram = programs.find(p => p.id === selectedProgramId);
 
   // ── Handlers ──
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
+    const supabase = createClient();
+    await supabase.from('materials').delete().eq('id', id);
     setMaterialsData(prev => prev.filter(m => m.id !== id));
     setDeleteTarget(null);
   };
 
-  const handleScheduleSave = (id, { isLocked, unlockAt }) => {
-    setMaterialsData(prev => prev.map(m => m.id === id ? { ...m, isLocked, unlockAt } : m));
+  const handleScheduleSave = async (id, { isLocked, unlockAt }) => {
+    const supabase = createClient();
+    await supabase.from('materials').update({ is_locked: isLocked, unlock_at: unlockAt }).eq('id', id);
+    setMaterialsData(prev => prev.map(m => m.id === id ? { ...m, is_locked: isLocked, unlock_at: unlockAt } : m));
     setScheduleTarget(null);
   };
 
-  const handleEditSave = (id, updates) => {
-    setMaterialsData(prev => prev.map(m => m.id === id ? { ...m, ...updates } : m));
+  const handleEditSave = async (id, updates) => {
+    const supabase = createClient();
+
+    // Update materials table
+    await supabase.from('materials').update({
+      title: updates.title,
+      program_id: updates.programId,
+      type: updates.type
+    }).eq('id', id);
+
+    // Update material access (simplest is to delete old and insert new)
+    await supabase.from('material_access').delete().eq('material_id', id);
+    const newAccess = updates.assignedStudentIds.map(student_id => ({ material_id: id, student_id }));
+    if (newAccess.length > 0) {
+      await supabase.from('material_access').insert(newAccess);
+    }
+
+    setMaterialsData(prev => prev.map(m => m.id === id ? { ...m, title: updates.title, program_id: updates.programId, type: updates.type, assignedStudentIds: updates.assignedStudentIds } : m));
     setEditTarget(null);
   };
 
-  const handleAddMaterial = (e) => {
+  const handleAddMaterial = async (e) => {
     e.preventDefault();
     if (newMaterial.selectedStudents.length === 0) return;
-    
+
     let fileUrl = `/materials/new-${Date.now()}.pdf`;
-    let additionalProps = {};
 
     if (newMaterial.type === 'video') {
       fileUrl = newMaterial.videoUrl;
     } else if (newMaterial.type === 'quiz') {
-      fileUrl = null;
-      additionalProps.questions = getRandomQuestions(Number(newMaterial.programId), 10);
+      fileUrl = '/materials/quiz-mock.pdf';
     }
 
-    const newItem = {
-      id: Date.now(),
-      programId: Number(newMaterial.programId),
-      kelas: newMaterial.kelas ? Number(newMaterial.kelas) : null,
+    const supabase = createClient();
+
+    // Insert into materials
+    const { data: newMat } = await supabase.from('materials').insert({
+      program_id: Number(newMaterial.programId),
       title: newMaterial.title,
-      fileUrl: fileUrl,
+      file_url: fileUrl,
       type: newMaterial.type,
-      isLocked: newMaterial.isLocked,
-      unlockAt: null,
-      assignedStudentIds: [...newMaterial.selectedStudents],
-      ...additionalProps
-    };
-    setMaterialsData(prev => [...prev, newItem]);
-    setNewMaterial({ title: '', programId: '', kelas: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: '' });
+      is_locked: newMaterial.isLocked,
+    }).select().single();
+
+    if (newMat) {
+      // Insert into material_access
+      const accesses = newMaterial.selectedStudents.map(student_id => ({
+        material_id: newMat.id,
+        student_id: student_id
+      }));
+      await supabase.from('material_access').insert(accesses);
+
+      setMaterialsData(prev => [{ ...newMat, assignedStudentIds: newMaterial.selectedStudents }, ...prev]);
+    }
+
+    setNewMaterial({ title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: '' });
     setShowAdd(false);
   };
 
@@ -587,25 +627,11 @@ export default function MaterialsPage() {
                   required
                 >
                   <option value="">Pilih Program</option>
-                  {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {programs.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
                 </select>
               </div>
 
-              {newMaterial.programId && (
-                <div className="form-group">
-                  <label className="form-label">Kelas (Opsional)</label>
-                  <select
-                    className="form-select"
-                    value={newMaterial.kelas}
-                    onChange={e => setNewMaterial({ ...newMaterial, kelas: e.target.value, selectedStudents: [] })}
-                  >
-                    <option value="">Semua Kelas</option>
-                    {getKelasForJenjang(programs.find(p => p.id === Number(newMaterial.programId))?.jenjang).map(k => (
-                      <option key={k} value={k}>Kelas {k}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
+
 
               <div className="form-group">
                 <label className="form-label">Tipe</label>
@@ -649,7 +675,7 @@ export default function MaterialsPage() {
 
             <StudentSelector
               programId={newMaterial.programId}
-              kelas={newMaterial.kelas}
+              students={students}
               selectedStudents={newMaterial.selectedStudents}
               onChange={sel => setNewMaterial({ ...newMaterial, selectedStudents: sel })}
             />
@@ -681,7 +707,7 @@ export default function MaterialsPage() {
           return (
             <button
               key={p.id}
-              onClick={() => { setSelectedProgramId(p.id); setSearch(''); setKelasFilter('all'); setShowAdd(false); }}
+              onClick={() => { setSelectedProgramId(p.id); setSearch(''); setShowAdd(false); }}
               style={{
                 padding: 'var(--space-3) var(--space-5)',
                 borderRadius: 'var(--radius-lg)',
@@ -696,7 +722,7 @@ export default function MaterialsPage() {
               }}
             >
               <FileText size={16} />
-              {p.name.replace('Bimbingan Belajar ', '')}
+              {p.title?.replace('Bimbingan Belajar ', '') || 'Program'}
             </button>
           );
         })}
@@ -712,17 +738,6 @@ export default function MaterialsPage() {
             style={{ paddingLeft: 36 }}
           />
         </div>
-        <select
-          className="form-select"
-          value={kelasFilter}
-          onChange={e => setKelasFilter(e.target.value)}
-          style={{ width: 150 }}
-        >
-          <option value="all">Semua Kelas</option>
-          {getKelasForJenjang(currentProgram?.jenjang).map(k => (
-            <option key={k} value={k}>Kelas {k}</option>
-          ))}
-        </select>
       </div>
 
       {/* Materials List */}
@@ -743,23 +758,17 @@ export default function MaterialsPage() {
               <div className="material-info" style={{ flex: 1 }}>
                 <h4>{material.title}</h4>
                 <div style={{ display: 'flex', gap: 'var(--space-2)', margin: '4px 0', flexWrap: 'wrap' }}>
-                  {material.kelas && (
-                    <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: 'var(--cream-100)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)' }}>
-                      Kelas {material.kelas}
-                    </span>
-                  )}
-                  <p style={{ margin: 0, fontSize: 'var(--text-xs)' }}>{program?.name || '—'} • {typeLabels[material.type]}</p>
+                  <p style={{ margin: 0, fontSize: 'var(--text-xs)' }}>{program?.title || '—'} • {typeLabels[material.type]}</p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginTop: 'var(--space-1)', flexWrap: 'wrap' }}>
-                  {/* Status badge */}
-                  <span className={`badge ${material.isLocked ? 'badge-locked' : 'badge-approved'}`}>
-                    {material.isLocked ? '🔒 Terkunci' : '🔓 Terbuka'}
+                  <span className={`badge ${material.is_locked ? 'badge-locked' : 'badge-approved'}`}>
+                    {material.is_locked ? '🔒 Terkunci' : '🔓 Terbuka'}
                   </span>
                   {/* Unlock schedule hint */}
-                  {material.isLocked && material.unlockAt && (
+                  {material.is_locked && material.unlock_at && (
                     <span style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)', display: 'flex', alignItems: 'center', gap: 3 }}>
                       <Clock size={11} />
-                      Buka: {new Date(material.unlockAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      Buka: {new Date(material.unlock_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </span>
                   )}
                   {/* Recipient count */}
@@ -858,6 +867,8 @@ export default function MaterialsPage() {
       {editTarget && (
         <EditModal
           material={editTarget}
+          programs={programs}
+          students={students}
           onClose={() => setEditTarget(null)}
           onSave={(updates) => handleEditSave(editTarget.id, updates)}
         />
@@ -874,6 +885,7 @@ export default function MaterialsPage() {
       {viewRecipients && (
         <RecipientsModal
           material={viewRecipients}
+          students={students}
           onClose={() => setViewRecipients(null)}
         />
       )}

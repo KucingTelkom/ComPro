@@ -1,23 +1,23 @@
-/* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useState } from 'react';
-import { questionBanks as initialBanks, programs, getKelasForJenjang, getMataPelajaranList } from '@/lib/data';
+import { useState, useEffect } from 'react';
+import { getKelasForJenjang, getMataPelajaranList } from '@/lib/data';
 import {
   Brain, Plus, Search, X, Pencil, Trash2, CheckSquare,
   AlertTriangle, BookOpen, ChevronDown, ChevronUp, Image as ImageIcon, Volume2
 } from 'lucide-react';
-
-let nextId = 10000;
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function QuestionBanksPage() {
-  const [banks, setBanks] = useState(initialBanks);
-  const [selectedProgramId, setSelectedProgramId] = useState(1);
+  const [questions, setQuestions] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [selectedProgram, setSelectedProgram] = useState(null);
   const [search, setSearch] = useState('');
   const [showAddQuestion, setShowAddQuestion] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [expandedQuestion, setExpandedQuestion] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const [kelasFilter, setKelasFilter] = useState('all');
 
@@ -26,30 +26,61 @@ export default function QuestionBanksPage() {
     text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: ''
   });
 
-  const currentBank = banks.find(b => b.programId === selectedProgramId);
-  const questions = currentBank?.questions || [];
+  const fetchData = async () => {
+    setLoading(true);
+    const supabase = createClient();
+    
+    const { data: progData } = await supabase.from('programs').select('*').order('id');
+    if (progData) {
+      setPrograms(progData);
+      if (progData.length > 0 && !selectedProgram) setSelectedProgram(progData[0]);
+    }
+
+    const { data: qData } = await supabase.from('questions').select('*').order('created_at', { ascending: false });
+    if (qData) {
+      setQuestions(qData);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const optionLabels = ['A', 'B', 'C', 'D', 'E'];
+
+  const currentJenjang = selectedProgram?.jenjang || 'SD';
   const filteredQuestions = questions.filter(q => {
-    const matchSearch = q.text.toLowerCase().includes(search.toLowerCase());
+    const matchJenjang = q.jenjang === currentJenjang;
+    const matchSearch = q.question_text?.toLowerCase().includes(search.toLowerCase());
     const matchKelas = kelasFilter === 'all' || q.kelas === Number(kelasFilter);
-    return matchSearch && matchKelas;
+    return matchJenjang && matchSearch && matchKelas;
   });
 
-  const maxQuestions = 100;
-  const canAddMore = questions.length < maxQuestions;
-
-  const handleAddQuestion = (e) => {
+  const handleAddQuestion = async (e) => {
     e.preventDefault();
-    if (!canAddMore) return;
     if (newQuestion.options.some(o => o.trim() === '')) return;
 
-    const newId = nextId++;
-    setBanks(prev => prev.map(b => {
-      if (b.programId !== selectedProgramId) return b;
-      return {
-        ...b,
-        questions: [...b.questions, { id: newId, text: newQuestion.text, options: [...newQuestion.options], correctIndex: newQuestion.correctIndex, imageUrl: newQuestion.imageUrl, audioUrl: newQuestion.audioUrl, jenjang: currentBank.jenjang, kelas: Number(newQuestion.kelas), mataPelajaran: newQuestion.mataPelajaran }]
-      };
-    }));
+    const supabase = createClient();
+    const payload = {
+      question_text: newQuestion.text,
+      jenjang: currentJenjang,
+      kelas: Number(newQuestion.kelas),
+      mata_pelajaran: newQuestion.mataPelajaran,
+      option_a: newQuestion.options[0],
+      option_b: newQuestion.options[1],
+      option_c: newQuestion.options[2],
+      option_d: newQuestion.options[3],
+      option_e: newQuestion.options[4] || null,
+      correct_answer: optionLabels[newQuestion.correctIndex],
+      image_url: newQuestion.imageUrl || null,
+    };
+
+    const { data } = await supabase.from('questions').insert(payload).select().single();
+    if (data) {
+      setQuestions(prev => [data, ...prev]);
+    }
+    
     setNewQuestion({ text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: '' });
     setShowAddQuestion(false);
   };
@@ -78,32 +109,37 @@ export default function QuestionBanksPage() {
     }
   };
 
-  const handleEditQuestion = (e) => {
+  const handleEditQuestion = async (e) => {
     e.preventDefault();
     if (!editingQuestion) return;
-    setBanks(prev => prev.map(b => {
-      if (b.programId !== selectedProgramId) return b;
-      return {
-        ...b,
-        questions: b.questions.map(q =>
-          q.id === editingQuestion.id
-            ? { ...q, text: editingQuestion.text, options: [...editingQuestion.options], correctIndex: editingQuestion.correctIndex, imageUrl: editingQuestion.imageUrl, audioUrl: editingQuestion.audioUrl, kelas: Number(editingQuestion.kelas), mataPelajaran: editingQuestion.mataPelajaran }
-            : q
-        )
-      };
-    }));
+    
+    const supabase = createClient();
+    const payload = {
+      question_text: editingQuestion.text,
+      kelas: Number(editingQuestion.kelas),
+      mata_pelajaran: editingQuestion.mataPelajaran,
+      option_a: editingQuestion.options[0],
+      option_b: editingQuestion.options[1],
+      option_c: editingQuestion.options[2],
+      option_d: editingQuestion.options[3],
+      option_e: editingQuestion.options[4] || null,
+      correct_answer: optionLabels[editingQuestion.correctIndex],
+      image_url: editingQuestion.imageUrl || null,
+    };
+    
+    const { data } = await supabase.from('questions').update(payload).eq('id', editingQuestion.id).select().single();
+    if (data) {
+      setQuestions(prev => prev.map(q => q.id === editingQuestion.id ? data : q));
+    }
     setEditingQuestion(null);
   };
 
-  const handleDeleteQuestion = (qId) => {
-    setBanks(prev => prev.map(b => {
-      if (b.programId !== selectedProgramId) return b;
-      return { ...b, questions: b.questions.filter(q => q.id !== qId) };
-    }));
+  const handleDeleteQuestion = async (qId) => {
+    const supabase = createClient();
+    await supabase.from('questions').delete().eq('id', qId);
+    setQuestions(prev => prev.filter(q => q.id !== qId));
     setDeleteTarget(null);
   };
-
-  const optionLabels = ['A', 'B', 'C', 'D'];
 
   return (
     <div className="animate-fadeIn">
@@ -116,8 +152,6 @@ export default function QuestionBanksPage() {
         <button
           className="btn btn-primary"
           onClick={() => { setShowAddQuestion(true); setEditingQuestion(null); }}
-          disabled={!canAddMore}
-          style={{ opacity: canAddMore ? 1 : 0.5 }}
         >
           <Plus size={16} /> Tambah Soal
         </button>
@@ -126,13 +160,12 @@ export default function QuestionBanksPage() {
       {/* Program Tabs */}
       <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-6)', flexWrap: 'wrap' }}>
         {programs.map(p => {
-          const bank = banks.find(b => b.programId === p.id);
-          const count = bank?.questions.length || 0;
-          const isActive = selectedProgramId === p.id;
+          const count = questions.filter(q => q.jenjang === p.jenjang).length;
+          const isActive = selectedProgram?.id === p.id;
           return (
             <button
               key={p.id}
-              onClick={() => { setSelectedProgramId(p.id); setSearch(''); setKelasFilter('all'); setShowAddQuestion(false); setEditingQuestion(null); }}
+              onClick={() => { setSelectedProgram(p); setSearch(''); setKelasFilter('all'); setShowAddQuestion(false); setEditingQuestion(null); }}
               style={{
                 padding: 'var(--space-3) var(--space-5)',
                 borderRadius: 'var(--radius-lg)',
@@ -147,43 +180,20 @@ export default function QuestionBanksPage() {
               }}
             >
               <Brain size={16} />
-              {p.name.replace('Bimbingan Belajar ', '')}
+              {p.title}
               <span style={{
                 background: isActive ? 'rgba(255,255,255,0.2)' : 'var(--cream-100)',
                 padding: '2px 8px', borderRadius: 'var(--radius-full)',
                 fontSize: 'var(--text-xs)', fontWeight: 700,
               }}>
-                {count}/{maxQuestions}
+                {count} soal
               </span>
             </button>
           );
         })}
       </div>
 
-      {/* Capacity indicator */}
-      <div className="card" style={{ padding: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-2)' }}>
-          <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>Kapasitas Bank Soal</span>
-          <span style={{ fontSize: 'var(--text-sm)', color: questions.length >= maxQuestions ? 'var(--error)' : 'var(--neutral-500)' }}>
-            {questions.length}/{maxQuestions} soal
-          </span>
-        </div>
-        <div style={{
-          width: '100%', height: 8, background: 'var(--cream-200)', borderRadius: 4, overflow: 'hidden',
-        }}>
-          <div style={{
-            width: `${(questions.length / maxQuestions) * 100}%`,
-            height: '100%',
-            background: questions.length >= maxQuestions ? 'var(--error)' : 'var(--primary)',
-            borderRadius: 4, transition: 'width 0.5s ease',
-          }} />
-        </div>
-        {!canAddMore && (
-          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--error)', marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <AlertTriangle size={12} /> Bank soal sudah penuh. Hapus soal yang tidak digunakan untuk menambah soal baru.
-          </p>
-        )}
-      </div>
+
 
       {/* Search & Filter */}
       <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
@@ -202,14 +212,14 @@ export default function QuestionBanksPage() {
           style={{ width: 150 }}
         >
           <option value="all">Semua Kelas</option>
-          {getKelasForJenjang(currentBank?.jenjang).map(k => (
+          {getKelasForJenjang(currentJenjang).map(k => (
             <option key={k} value={k}>Kelas {k}</option>
           ))}
         </select>
       </div>
 
       {/* Add Question Form */}
-      {showAddQuestion && canAddMore && (
+      {showAddQuestion && (
         <div className="card animate-fadeIn" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-6)', border: '2px solid var(--primary)' }}>
           <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <Plus size={18} style={{ color: 'var(--primary)' }} /> Tambah Soal Baru
@@ -225,7 +235,7 @@ export default function QuestionBanksPage() {
                   required
                 >
                   <option value="">Pilih Kelas</option>
-                  {getKelasForJenjang(currentBank?.jenjang).map(k => (
+                  {getKelasForJenjang(currentJenjang).map(k => (
                     <option key={k} value={k}>Kelas {k}</option>
                   ))}
                 </select>
@@ -239,7 +249,7 @@ export default function QuestionBanksPage() {
                   required
                 >
                   <option value="">Pilih Mata Pelajaran</option>
-                  {getMataPelajaranList(currentBank?.jenjang).map(mp => (
+                  {getMataPelajaranList(currentJenjang).map(mp => (
                     <option key={mp} value={mp}>{mp}</option>
                   ))}
                 </select>
@@ -372,7 +382,7 @@ export default function QuestionBanksPage() {
                     required
                   >
                     <option value="">Pilih Kelas</option>
-                    {getKelasForJenjang(currentBank?.jenjang).map(k => (
+                    {getKelasForJenjang(currentJenjang).map(k => (
                       <option key={k} value={k}>Kelas {k}</option>
                     ))}
                   </select>
@@ -386,7 +396,7 @@ export default function QuestionBanksPage() {
                     required
                   >
                     <option value="">Pilih Mata Pelajaran</option>
-                    {getMataPelajaranList(currentBank?.jenjang).map(mp => (
+                    {getMataPelajaranList(currentJenjang).map(mp => (
                       <option key={mp} value={mp}>{mp}</option>
                     ))}
                   </select>
@@ -560,26 +570,33 @@ export default function QuestionBanksPage() {
                       Kelas {q.kelas}
                     </span>
                     <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: 'var(--cream-100)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)' }}>
-                      {q.mataPelajaran}
+                      {q.mata_pelajaran}
                     </span>
                   </div>
                   <div style={{
                     fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)',
                     lineHeight: 1.5, display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap'
                   }}>
-                    {q.text}
-                    {q.imageUrl && <ImageIcon size={14} style={{ color: 'var(--primary)' }} title="Ada Gambar" />}
-                    {q.audioUrl && <Volume2 size={14} style={{ color: '#8b5cf6' }} title="Ada Audio" />}
+                    {q.question_text}
+                    {q.image_url && <ImageIcon size={14} style={{ color: 'var(--primary)' }} title="Ada Gambar" />}
                   </div>
                   {!isExpanded && (
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginTop: 4 }}>
-                      Jawaban: {optionLabels[q.correctIndex]} — Klik untuk lihat detail
+                      Jawaban: {q.correct_answer} — Klik untuk lihat detail
                     </div>
                   )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
                   <button
-                    onClick={(e) => { e.stopPropagation(); setEditingQuestion({ ...q, options: [...q.options] }); }}
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      const opts = [q.option_a, q.option_b, q.option_c, q.option_d];
+                      if(q.option_e) opts.push(q.option_e);
+                      setEditingQuestion({ 
+                        ...q, text: q.question_text, imageUrl: q.image_url, mataPelajaran: q.mata_pelajaran,
+                        options: opts, correctIndex: optionLabels.indexOf(q.correct_answer) 
+                      }); 
+                    }}
                     title="Edit"
                     style={{
                       padding: '6px', borderRadius: 'var(--radius-md)',
@@ -613,33 +630,26 @@ export default function QuestionBanksPage() {
                   paddingTop: 'var(--space-3)',
                   borderTop: '1px solid var(--cream-200)',
                 }}>
-                  {(q.imageUrl || q.audioUrl) && (
+                  {q.image_url && (
                     <div style={{ marginBottom: 'var(--space-4)', display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                      {q.imageUrl && (
-                        <div style={{ border: '1px solid var(--cream-200)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
-                          <img src={q.imageUrl} alt="Soal Media" style={{ maxHeight: 200, display: 'block' }} />
-                        </div>
-                      )}
-                      {q.audioUrl && (
-                        <div style={{ flex: 1, minWidth: 250, display: 'flex', alignItems: 'center' }}>
-                          <audio src={q.audioUrl} controls style={{ width: '100%' }} />
-                        </div>
-                      )}
+                      <div style={{ border: '1px solid var(--cream-200)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+                        <img src={q.image_url} alt="Soal Media" style={{ maxHeight: 200, display: 'block' }} />
+                      </div>
                     </div>
                   )}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
-                    {q.options.map((opt, i) => (
+                    {[q.option_a, q.option_b, q.option_c, q.option_d, q.option_e].filter(Boolean).map((opt, i) => (
                       <div key={i} style={{
                         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                         padding: 'var(--space-2) var(--space-3)',
                         borderRadius: 'var(--radius-md)',
-                        background: q.correctIndex === i ? 'rgba(34,197,94,0.08)' : 'var(--cream-50)',
-                        border: `1px solid ${q.correctIndex === i ? 'rgba(34,197,94,0.3)' : 'var(--cream-200)'}`,
+                        background: q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.08)' : 'var(--cream-50)',
+                        border: `1px solid ${q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.3)' : 'var(--cream-200)'}`,
                       }}>
                         <span style={{
                           width: 24, height: 24, borderRadius: '50%', flexShrink: 0,
-                          background: q.correctIndex === i ? '#22c55e' : 'var(--cream-200)',
-                          color: q.correctIndex === i ? 'white' : 'var(--neutral-500)',
+                          background: q.correct_answer === optionLabels[i] ? '#22c55e' : 'var(--cream-200)',
+                          color: q.correct_answer === optionLabels[i] ? 'white' : 'var(--neutral-500)',
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                           fontWeight: 700, fontSize: 'var(--text-xs)',
                         }}>
@@ -647,11 +657,11 @@ export default function QuestionBanksPage() {
                         </span>
                         <span style={{
                           fontSize: 'var(--text-sm)',
-                          color: q.correctIndex === i ? '#16a34a' : 'var(--neutral-600)',
-                          fontWeight: q.correctIndex === i ? 600 : 400,
+                          color: q.correct_answer === optionLabels[i] ? '#16a34a' : 'var(--neutral-600)',
+                          fontWeight: q.correct_answer === optionLabels[i] ? 600 : 400,
                         }}>
                           {opt}
-                          {q.correctIndex === i && ' ✓'}
+                          {q.correct_answer === optionLabels[i] && ' ✓'}
                         </span>
                       </div>
                     ))}

@@ -1,15 +1,47 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { studentSchedules } from '@/lib/data';
+import { formatDateTime } from '@/lib/data';
 import { Clock, MapPin, Video, ExternalLink } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function StudentSchedulePage() {
   const { user } = useAuth();
-  const schedule = studentSchedules.filter(s => s.studentId === user?.id);
+  const [schedule, setSchedule] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    
+    const fetchSchedule = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('program_id')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        const { data } = await supabase
+          .from('schedules')
+          .select('*')
+          .eq('program_id', studentData.program_id);
+          
+        if (data) setSchedule(data);
+      }
+      setLoading(false);
+    };
+    fetchSchedule();
+  }, [user]);
 
   const dayOrder = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-  const sorted = [...schedule].sort((a, b) => dayOrder.indexOf(a.dayOfWeek) - dayOrder.indexOf(b.dayOfWeek));
+  const sorted = [...schedule].sort((a, b) => dayOrder.indexOf(a.day_of_week) - dayOrder.indexOf(b.day_of_week));
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat jadwal...</div>;
+  }
 
   return (
     <div className="animate-fadeIn">
@@ -24,14 +56,14 @@ export default function StudentSchedulePage() {
         {sorted.map((sch) => (
           <div className="schedule-item" key={sch.id}>
             <div className="schedule-day">
-              <div className="day-name">{sch.dayOfWeek.slice(0, 3)}</div>
-              <div className="day-sub">{sch.dayOfWeek}</div>
+              <div className="day-name">{sch.day_of_week ? sch.day_of_week.slice(0, 3) : 'HRI'}</div>
+              <div className="day-sub">{sch.day_of_week}</div>
             </div>
             <div className="schedule-divider" />
             <div className="schedule-detail" style={{ flex: 1 }}>
               <h4>{sch.subject}</h4>
               <p style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                <Clock size={13} /> {sch.startTime} — {sch.endTime} WIB
+                <Clock size={13} /> {sch.start_time ? (formatDateTime(sch.start_time).split(',')[1] || formatDateTime(sch.start_time)) : ''} — {sch.end_time ? (formatDateTime(sch.end_time).split(',')[1] || formatDateTime(sch.end_time)) : ''} WIB
                 {sch.duration && (
                   <span style={{ color: 'var(--neutral-400)', fontSize: 'var(--text-xs)' }}>({sch.duration})</span>
                 )}
@@ -39,9 +71,9 @@ export default function StudentSchedulePage() {
             </div>
 
             {/* Live Class or Room Badge */}
-            {sch.liveClassUrl ? (
+            {sch.meeting_link ? (
               <a
-                href={sch.liveClassUrl}
+                href={sch.meeting_link}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-sm live-class-btn"

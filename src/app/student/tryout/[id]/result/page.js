@@ -1,25 +1,78 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
+import { useState, useEffect, use } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { tryouts, tryoutResults, questionBanks } from '@/lib/data';
 import { Award, ArrowLeft, CheckCircle, XCircle, Minus, Clock } from 'lucide-react';
 import Link from 'next/link';
+import { createClient } from '@/lib/supabase/browser-client';
 
-export default function TryoutResultPage() {
-  const { id } = useParams();
+export default function TryoutResultPage({ params }) {
+  const { id } = use(params);
   const router = useRouter();
   const { user } = useAuth();
 
-  const tryout = tryouts.find(t => t.id === Number(id));
-  const result = tryoutResults.findLast
-    ? tryoutResults.findLast(r => r.tryoutId === Number(id) && r.studentId === user?.id)
-    : [...tryoutResults].reverse().find(r => r.tryoutId === Number(id) && r.studentId === user?.id);
+  const [tryout, setTryout] = useState(null);
+  const [result, setResult] = useState(null);
+  const [answersMap, setAnswersMap] = useState({});
+  const [loading, setLoading] = useState(true);
 
-  const allQuestions = questionBanks.flatMap(b => b.questions);
-  const questions = tryout?.questionIds.map(qId => allQuestions.find(q => q.id === qId)).filter(Boolean) || [];
+  useEffect(() => {
+    if (!user) return;
+    const fetchResult = async () => {
+      const supabase = createClient();
 
-  const optionLabels = ['A', 'B', 'C', 'D'];
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+
+      if (studentData) {
+        const { data: tData } = await supabase
+          .from('tryouts')
+          .select('*, questions(*)')
+          .eq('id', id)
+          .single();
+
+        if (tData) {
+          setTryout(tData);
+
+          const { data: attemptData } = await supabase
+            .from('tryout_attempts')
+            .select('*')
+            .eq('student_id', studentData.id)
+            .eq('tryout_id', tData.id)
+            .eq('status', 'completed')
+            .single();
+
+          if (attemptData) {
+            setResult(attemptData);
+
+            const { data: answersData } = await supabase
+              .from('tryout_answers')
+              .select('*')
+              .eq('attempt_id', attemptData.id);
+
+            const amap = {};
+            if (answersData) {
+              answersData.forEach(a => {
+                amap[a.question_id] = a;
+              });
+            }
+            setAnswersMap(amap);
+          }
+        }
+      }
+      setLoading(false);
+    };
+
+    fetchResult();
+  }, [user, id]);
+
+  if (loading) return <div style={{ padding: 'var(--space-10)', textAlign: 'center' }}>Memuat hasil...</div>;
+
+  const questions = tryout?.questions || [];
 
   const scoreColor = result?.score >= 80 ? '#22c55e' : result?.score >= 60 ? '#eab308' : '#ef4444';
   const scoreBg = result?.score >= 80 ? 'rgba(34,197,94,0.06)' : result?.score >= 60 ? 'rgba(234,179,8,0.06)' : 'rgba(239,68,68,0.06)';
@@ -29,15 +82,17 @@ export default function TryoutResultPage() {
     return (
       <div className="animate-fadeIn" style={{ textAlign: 'center', padding: 'var(--space-10)' }}>
         <h2>Hasil tidak ditemukan</h2>
-        <p style={{ color: 'var(--neutral-500)', marginBottom: 'var(--space-4)' }}>Kamu belum mengerjakan tryout ini.</p>
+        <p style={{ color: 'var(--neutral-500)', marginBottom: 'var(--space-4)' }}>Kamu belum menyelesaikan tryout ini.</p>
         <Link href="/student/tryout" className="btn btn-primary"><ArrowLeft size={16} /> Ke Daftar Tryout</Link>
       </div>
     );
   }
 
-  const timeTaken = result.waktuMulai && result.waktuSelesai
-    ? Math.round((new Date(result.waktuSelesai) - new Date(result.waktuMulai)) / 60000)
+  const timeTaken = result.start_time && result.end_time
+    ? Math.round((new Date(result.end_time) - new Date(result.start_time)) / 60000)
     : null;
+  
+  const correctCount = Object.values(answersMap).filter(a => a.is_correct).length;
 
   return (
     <div className="animate-fadeIn">
@@ -60,15 +115,15 @@ export default function TryoutResultPage() {
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-6)', flexWrap: 'wrap' }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#22c55e' }}>{result.jumlahBenar}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#22c55e' }}>{correctCount}</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>Benar</div>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ef4444' }}>{result.jumlahSoal - result.jumlahBenar}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ef4444' }}>{questions.length - correctCount}</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>Salah</div>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--neutral-600)' }}>{result.jumlahSoal}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--neutral-600)' }}>{questions.length}</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>Total Soal</div>
           </div>
           {timeTaken && (
@@ -86,9 +141,11 @@ export default function TryoutResultPage() {
       <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-4)', color: 'var(--neutral-700)' }}>Pembahasan Jawaban</h3>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         {questions.map((q, idx) => {
-          const userAnswer = result.answers?.[q.id];
-          const isCorrect = userAnswer === q.correctIndex;
-          const isUnanswered = userAnswer === undefined;
+          const ansRecord = answersMap[q.id];
+          const isUnanswered = !ansRecord || !ansRecord.selected_answer;
+          const isCorrect = ansRecord?.is_correct;
+          const userAnswer = ansRecord?.selected_answer;
+          
           return (
             <div key={q.id} className="card" style={{
               padding: 'var(--space-4)',
@@ -101,17 +158,17 @@ export default function TryoutResultPage() {
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)', marginBottom: 'var(--space-2)', lineHeight: 1.6 }}>
-                    {idx + 1}. {q.text}
+                    {idx + 1}. {q.question_text || q.text}
                   </div>
                   <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-xs)', flexWrap: 'wrap' }}>
                     {!isUnanswered && (
                       <span style={{ color: isCorrect ? '#16a34a' : '#dc2626', fontWeight: 600 }}>
-                        Jawaban kamu: {optionLabels[userAnswer]} — {q.options[userAnswer]}
+                        Jawaban kamu: {userAnswer} — {q[`option_${userAnswer.toLowerCase()}`]}
                       </span>
                     )}
                     {!isCorrect && (
                       <span style={{ color: '#16a34a', fontWeight: 600 }}>
-                        ✓ Jawaban benar: {optionLabels[q.correctIndex]} — {q.options[q.correctIndex]}
+                        ✓ Jawaban benar: {q.correct_answer} — {q[`option_${q.correct_answer.toLowerCase()}`]}
                       </span>
                     )}
                   </div>

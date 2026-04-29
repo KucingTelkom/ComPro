@@ -1,18 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
-import { use } from 'react';
-import { registrations, programs, formatDate, formatDateTime } from '@/lib/data';
+import { formatDate, formatDateTime } from '@/lib/data';
 import { ArrowLeft, CheckCircle, XCircle, Download, User, Mail, Phone, Calendar, CreditCard } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 export default function RegistrationDetailPage({ params }) {
   const { id } = use(params);
   const router = useRouter();
-  const registration = registrations.find((r) => String(r.id) === id);
-  const [status, setStatus] = useState(registration?.status || 'pending');
+
+  const [registration, setRegistration] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState('pending');
   const [showModal, setShowModal] = useState(false);
   const [modalAction, setModalAction] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+  const [generatedPassword, setGeneratedPassword] = useState('');
+
+  useEffect(() => {
+    const fetchReg = async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from('registrations')
+        .select('*, programs(title, price)')
+        .eq('id', id)
+        .single();
+        
+      if (data) {
+        setRegistration(data);
+        setStatus(data.status);
+      }
+      setLoading(false);
+    };
+    fetchReg();
+  }, [id]);
+
+  if (loading) {
+    return <div style={{ padding: 40, textAlign: 'center' }}>Loading data...</div>;
+  }
 
   if (!registration) {
     return (
@@ -23,15 +49,38 @@ export default function RegistrationDetailPage({ params }) {
     );
   }
 
-  const program = programs.find(p => p.id === registration.programId);
-
   const handleAction = (action) => {
     setModalAction(action);
     setShowModal(true);
   };
 
-  const confirmAction = () => {
-    setStatus(modalAction === 'approve' ? 'approved' : 'rejected');
+  const confirmAction = async () => {
+    setActionLoading(true);
+    
+    if (modalAction === 'approve') {
+      const res = await fetch('/api/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: registration.id })
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setStatus('approved');
+        setGeneratedPassword(result.password);
+      } else {
+        alert('Gagal menyetujui pendaftaran');
+      }
+    } else {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('registrations')
+        .update({ status: 'rejected' })
+        .eq('id', registration.id);
+        
+      if (!error) setStatus('rejected');
+    }
+    
+    setActionLoading(false);
     setShowModal(false);
   };
 
@@ -68,7 +117,7 @@ export default function RegistrationDetailPage({ params }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--neutral-400)', marginBottom: 4 }}>
                 <User size={14} /> Nama Lengkap
               </div>
-              <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{registration.fullName}</div>
+              <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{registration.full_name}</div>
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--neutral-400)', marginBottom: 4 }}>
@@ -87,7 +136,7 @@ export default function RegistrationDetailPage({ params }) {
                 <Calendar size={14} /> Tanggal Daftar
               </div>
               <div style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' }}>
-                {formatDateTime(registration.createdAt)}
+                {formatDateTime(registration.created_at)}
               </div>
             </div>
           </div>
@@ -96,9 +145,9 @@ export default function RegistrationDetailPage({ params }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--neutral-400)', marginBottom: 4 }}>
               <CreditCard size={14} /> Program Dipilih
             </div>
-            <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{program?.name || '-'}</div>
+            <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{registration.programs?.title || '-'}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', marginTop: 2 }}>
-              {program?.duration} — {program ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(program.price) : '-'}
+              {registration.programs ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(registration.programs.price || 0) : '-'}
             </div>
           </div>
         </div>
@@ -113,14 +162,29 @@ export default function RegistrationDetailPage({ params }) {
               background: 'var(--cream-100)', borderRadius: 'var(--radius-lg)',
               height: 200, display: 'flex', flexDirection: 'column',
               alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)',
-              color: 'var(--neutral-400)'
+              color: 'var(--neutral-400)', overflow: 'hidden'
             }}>
-              <Download size={32} />
-              <span style={{ fontSize: 'var(--text-sm)' }}>bukti-pembayaran-{registration.id}.jpg</span>
+              {registration.payment_proof_url ? (
+                <img 
+                  src={registration.payment_proof_url} 
+                  alt="Bukti Pembayaran" 
+                  style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#f8f9fa' }} 
+                  onError={(e) => {
+                    e.target.style.display = 'none';
+                    e.target.nextSibling.style.display = 'flex';
+                  }}
+                />
+              ) : null}
+              <div style={{ display: registration.payment_proof_url ? 'none' : 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <Download size={32} />
+                <span style={{ fontSize: 'var(--text-sm)' }}>{registration.payment_proof_url ? 'Gambar tidak dapat dimuat' : 'Tidak ada file'}</span>
+              </div>
             </div>
-            <button className="btn btn-secondary btn-sm w-full" style={{ marginTop: 'var(--space-3)' }}>
-              <Download size={14} /> Unduh Bukti
-            </button>
+            {registration.payment_proof_url && (
+              <a href={registration.payment_proof_url} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm w-full" style={{ marginTop: 'var(--space-3)', display: 'inline-flex', justifyContent: 'center' }}>
+                <Download size={14} /> Unduh Bukti
+              </a>
+            )}
           </div>
 
           {status === 'pending' && (
@@ -143,8 +207,29 @@ export default function RegistrationDetailPage({ params }) {
             <div className="card" style={{ padding: 'var(--space-6)', textAlign: 'center' }}>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>
                 Pendaftaran ini telah {status === 'approved' ? 'disetujui' : 'ditolak'}. 
-                {status === 'approved' && ' Notifikasi dengan kredensial login telah dikirim ke pendaftar.'}
               </div>
+              {status === 'approved' && generatedPassword && (
+                <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-4)', background: 'rgba(34,197,94,0.1)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(34,197,94,0.3)' }}>
+                  <div style={{ fontWeight: 600, color: 'var(--success-dark)', marginBottom: 'var(--space-2)' }}>
+                    Akun Siswa Berhasil Dibuat!
+                  </div>
+                  <div style={{ fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>
+                    Informasikan email dan password ini ke siswa:
+                    <br/><br/>
+                    Email: <strong>{registration.email}</strong><br/>
+                    Password: <strong>{generatedPassword}</strong>
+                  </div>
+                  <a
+                    href={`https://wa.me/${registration.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(`Halo ${registration.full_name},\n\nPendaftaran kamu di La Masia Academy telah disetujui. Berikut adalah informasi akun kamu untuk login ke portal siswa:\n\nEmail: ${registration.email}\nPassword: ${generatedPassword}\n\nSilakan login dan jangan berikan informasi ini kepada orang lain.`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-primary btn-sm w-full"
+                    style={{ background: '#25D366', borderColor: '#25D366', display: 'flex', justifyContent: 'center' }}
+                  >
+                    Kirim via WhatsApp
+                  </a>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -159,17 +244,18 @@ export default function RegistrationDetailPage({ params }) {
             </h2>
             <p style={{ marginBottom: 'var(--space-6)' }}>
               {modalAction === 'approve'
-                ? `Pendaftaran atas nama ${registration.fullName} akan disetujui. Akun siswa akan dibuat dan notifikasi akan dikirim ke email pendaftar.`
-                : `Pendaftaran atas nama ${registration.fullName} akan ditolak. Notifikasi penolakan akan dikirim ke email pendaftar.`
+                ? `Pendaftaran atas nama ${registration.full_name} akan disetujui. Akun siswa akan dibuat dengan password otomatis.`
+                : `Pendaftaran atas nama ${registration.full_name} akan ditolak.`
               }
             </p>
             <div style={{ display: 'flex', gap: 'var(--space-3)', justifyContent: 'flex-end' }}>
-              <button className="btn btn-secondary" onClick={() => setShowModal(false)}>Batal</button>
+              <button className="btn btn-secondary" onClick={() => setShowModal(false)} disabled={actionLoading}>Batal</button>
               <button
                 className={`btn ${modalAction === 'approve' ? 'btn-success' : 'btn-danger'}`}
                 onClick={confirmAction}
+                disabled={actionLoading}
               >
-                {modalAction === 'approve' ? 'Ya, Setujui' : 'Ya, Tolak'}
+                {actionLoading ? 'Memproses...' : (modalAction === 'approve' ? 'Ya, Setujui' : 'Ya, Tolak')}
               </button>
             </div>
           </div>

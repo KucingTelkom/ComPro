@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { students, materials } from '@/lib/data';
 import { useRouter } from 'next/navigation';
 import { Lock, FileText, Video, Brain, Download, ExternalLink, BookOpen, Play } from 'lucide-react';
+import { createClient } from '@/lib/supabase/browser-client';
 
 const typeIcons = {
   document: FileText,
@@ -21,51 +21,60 @@ const typeLabels = {
 export default function StudentMaterialsPage() {
   const { user } = useAuth();
   const router = useRouter();
-  const student = students.find(s => s.id === user?.id);
 
-  const [hasCompletedLevelTest, setHasCompletedLevelTest] = useState(false);
+  const [studentMaterials, setStudentMaterials] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [student, setStudent] = useState(null);
 
   useEffect(() => {
-    if (student) {
-      const timer = setTimeout(() => {
-        const completedLocal = localStorage.getItem(`levelTestCompleted_${student.id}`) === 'true';
-        setHasCompletedLevelTest(student.hasCompletedLevelTest || completedLocal);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [student]);
+    if (!user) return;
 
-  const studentMaterials = materials.filter(m => 
-    m.assignedStudentIds && m.assignedStudentIds.includes(student?.id) && !m.isLevelTest
-  ).map(m => {
-    if (!hasCompletedLevelTest) {
-      return { ...m, isLocked: true, lockedReason: 'Selesaikan Test Level terlebih dahulu' };
-    }
-    return m;
-  });
+    const fetchMaterials = async () => {
+      const supabase = createClient();
+      
+      const { data: studentData } = await supabase
+        .from('students')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+        
+      if (studentData) {
+        setStudent(studentData);
 
-  const unlockedCount = studentMaterials.filter(m => !m.isLocked).length;
+        const { data: matData } = await supabase
+          .from('materials')
+          .select('*')
+          .eq('program_id', studentData.program_id)
+          .order('id', { ascending: true });
+          
+        if (matData) {
+          setStudentMaterials(matData);
+        }
+      }
+      setLoading(false);
+    };
+
+    fetchMaterials();
+  }, [user]);
+
+  const unlockedCount = studentMaterials.filter(m => !m.is_locked).length;
 
   const handleOpenMaterial = (mat) => {
-    if (mat.isLocked) return;
+    if (mat.is_locked) return;
 
-    // Interactive quiz → go to quiz page
-    if (mat.type === 'quiz' && (mat.isInteractiveQuiz || mat.quizQuestionIds?.length > 0)) {
+    if (mat.type === 'quiz') {
       router.push(`/student/quiz/${mat.id}`);
       return;
     }
 
-    // Video with URL → open link
-    if (mat.type === 'video' && mat.videoUrl) {
-      window.open(mat.videoUrl, '_blank');
-      return;
-    }
-
-    // Default: download/open file
-    if (mat.fileUrl) {
-      window.open(mat.fileUrl, '_blank');
+    if (mat.file_url) {
+      window.open(mat.file_url, '_blank');
     }
   };
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat materi...</div>;
+  }
 
   return (
     <div className="animate-fadeIn">
@@ -74,39 +83,7 @@ export default function StudentMaterialsPage() {
           <h1>Materi Belajar</h1>
           <p>{unlockedCount} dari {studentMaterials.length} materi tersedia untuk diakses</p>
         </div>
-        <button 
-          onClick={() => {
-            localStorage.removeItem(`levelTestCompleted_${student?.id}`);
-            window.location.reload();
-          }}
-          className="btn btn-secondary btn-sm"
-          style={{ fontSize: '12px' }}
-        >
-          🔄 Reset Pre-Test (Debug)
-        </button>
       </div>
-
-      {/* Mandatory Level Test Banner */}
-      {!hasCompletedLevelTest && (
-        <div className="card" style={{
-          padding: 'var(--space-6)', marginBottom: 'var(--space-6)',
-          background: 'linear-gradient(135deg, rgba(234,179,8,0.1), rgba(234,179,8,0.02))',
-          border: '2px solid rgba(234,179,8,0.3)',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-4)'
-        }}>
-          <div style={{ flex: 1, minWidth: 280 }}>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: '#ca8a04', marginBottom: 'var(--space-2)' }}>
-              <Brain size={20} /> Wajib: Test Level
-            </h3>
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-700)', lineHeight: 1.5 }}>
-              Kamu harus mengerjakan Test Level (Pre-Test) terlebih dahulu untuk mengukur kemampuan awalmu. Semua materi video dan dokumen akan terbuka otomatis setelah kamu menyelesaikan tes ini.
-            </p>
-          </div>
-          <button className="btn btn-primary" onClick={() => router.push('/student/level-test')} style={{ background: '#ca8a04', borderColor: '#ca8a04' }}>
-            Mulai Test Level
-          </button>
-        </div>
-      )}
 
       {/* Progress bar */}
       <div className="card" style={{ padding: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
@@ -130,26 +107,24 @@ export default function StudentMaterialsPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         {studentMaterials.map((mat) => {
           const Icon = typeIcons[mat.type] || FileText;
-          const isInteractiveQuiz = mat.type === 'quiz' && (mat.isInteractiveQuiz || mat.quizQuestionIds?.length > 0);
-          const isVideoLink = mat.type === 'video' && mat.videoUrl;
+          const isInteractiveQuiz = mat.type === 'quiz';
+          const isVideoLink = mat.type === 'video';
 
           return (
-            <div key={mat.id} className={`material-card ${mat.isLocked ? 'locked' : ''}`}>
+            <div key={mat.id} className={`material-card ${mat.is_locked ? 'locked' : ''}`}>
               <div className={`material-icon ${mat.type}`}>
-                {mat.isLocked ? <Lock size={20} /> : <Icon size={20} />}
+                {mat.is_locked ? <Lock size={20} /> : <Icon size={20} />}
               </div>
               <div className="material-info" style={{ flex: 1 }}>
                 <h4>{mat.title}</h4>
                 <p>
                   {typeLabels[mat.type]}
-                  {isInteractiveQuiz && ' • 🧩 Kuis Interaktif'}
-                  {isVideoLink && ' • 🔗 Link Video'}
                 </p>
               </div>
-              {mat.isLocked ? (
+              {mat.is_locked ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
                   <span className="badge badge-locked" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Lock size={12} /> {mat.isLevelTest ? 'Belum Waktunya' : 'Terkunci'}
+                    <Lock size={12} /> Terkunci
                   </span>
                   {mat.lockedReason && (
                     <span style={{ fontSize: '11px', color: 'var(--error)' }}>
@@ -168,10 +143,6 @@ export default function StudentMaterialsPage() {
                       <><Brain size={14} /> Kerjakan</>
                     ) : isVideoLink ? (
                       <><Play size={14} /> Tonton</>
-                    ) : mat.type === 'video' ? (
-                      <><ExternalLink size={14} /> Tonton</>
-                    ) : mat.type === 'quiz' ? (
-                      <><ExternalLink size={14} /> Kerjakan</>
                     ) : (
                       <><Download size={14} /> Unduh</>
                     )}
