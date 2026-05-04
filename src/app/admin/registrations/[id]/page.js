@@ -145,9 +145,11 @@ export default function RegistrationDetailPage({ params }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--neutral-400)', marginBottom: 4 }}>
               <CreditCard size={14} /> Program Dipilih
             </div>
-            <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{registration.programs?.title || '-'}</div>
+            <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{registration.programs?.title || '-'} {registration.requested_sessions ? `(${registration.requested_sessions} Sesi)` : ''}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', marginTop: 2 }}>
-              {registration.programs ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(registration.programs.price || 0) : '-'}
+              {registration.requested_sessions && registration.programs?.single_pack_price 
+                ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(registration.requested_sessions * registration.programs.single_pack_price)
+                : registration.programs ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(registration.programs.price || 0) : '-'}
             </div>
           </div>
         </div>

@@ -14,6 +14,8 @@ export default function StudentRenewPage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedPackageId, setSelectedPackageId] = useState(null);
+  const [useCustom, setUseCustom] = useState(false);
+  const [customSessions, setCustomSessions] = useState(1);
   const [step, setStep] = useState(1); // 1: choose, 2: payment, 3: confirm
   const [paymentMethod, setPaymentMethod] = useState('transfer');
   const [paymentFile, setPaymentFile] = useState(null);
@@ -71,6 +73,7 @@ export default function StudentRenewPage() {
       const formData = new FormData();
       formData.append('student_id', student.id);
       formData.append('program_id', selectedPkg.id);
+      formData.append('requested_sessions', useCustom ? customSessions : selectedPkg.total_sessions);
       formData.append('payment_proof', paymentFile);
 
       const res = await fetch('/api/renew', {
@@ -152,7 +155,7 @@ export default function StudentRenewPage() {
               {availablePackages.map(pkg => {
                 const isSelected = selectedPackageId === pkg.id;
                 return (
-                  <div key={pkg.id} onClick={() => setSelectedPackageId(pkg.id)} style={{
+                  <div key={pkg.id} onClick={() => { if (selectedPackageId !== pkg.id) setUseCustom(false); setSelectedPackageId(pkg.id); }} style={{
                     borderRadius: 'var(--radius-lg)', cursor: 'pointer', position: 'relative', overflow: 'hidden',
                     border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--cream-200)'}`,
                     background: isSelected ? 'rgba(139,115,85,0.04)' : 'white',
@@ -181,14 +184,79 @@ export default function StudentRenewPage() {
                         ))}
                       </ul>
                     )}
+
+                    {/* Custom sessions input inside selected card */}
+                    {isSelected && pkg.single_pack_price > 0 && (
+                      <div 
+                        className="animate-fadeIn"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          marginTop: 'var(--space-4)',
+                          paddingTop: 'var(--space-4)',
+                          borderTop: '1px dashed var(--cream-300)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+                          <Sparkles size={14} style={{ color: 'var(--primary)' }} />
+                          <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--primary)' }}>UPGRADE KE CUSTOM SESI?</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
+                          <button 
+                            onClick={() => setUseCustom(false)}
+                            style={{
+                              flex: 1, padding: '6px', borderRadius: '6px', fontSize: '10px', fontWeight: 700,
+                              background: !useCustom ? 'var(--primary)' : 'white',
+                              color: !useCustom ? 'white' : 'var(--neutral-600)',
+                              border: `1px solid ${!useCustom ? 'var(--primary)' : 'var(--cream-300)'}`,
+                              cursor: 'pointer'
+                            }}
+                          >PAKET BUNDLE</button>
+                          <button 
+                            onClick={() => setUseCustom(true)}
+                            style={{
+                              flex: 1, padding: '6px', borderRadius: '6px', fontSize: '10px', fontWeight: 700,
+                              background: useCustom ? 'var(--primary)' : 'white',
+                              color: useCustom ? 'white' : 'var(--neutral-600)',
+                              border: `1px solid ${useCustom ? 'var(--primary)' : 'var(--cream-300)'}`,
+                              cursor: 'pointer'
+                            }}
+                          >CUSTOM</button>
+                        </div>
+                        
+                        {useCustom && (
+                          <div className="animate-fadeIn">
+                            <div style={{ position: 'relative', marginBottom: 'var(--space-2)' }}>
+                              <input 
+                                type="number" min="1" max="100"
+                                value={customSessions}
+                                onChange={(e) => setCustomSessions(parseInt(e.target.value) || 1)}
+                                style={{
+                                  width: '100%', padding: '8px 12px', borderRadius: '8px', 
+                                  border: '1px solid var(--primary)', fontWeight: 700,
+                                  fontSize: 'var(--text-sm)'
+                                }}
+                              />
+                              <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>Sesi</span>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontSize: '10px', color: 'var(--neutral-400)' }}>Total:</div>
+                              <div style={{ fontWeight: 700, color: 'var(--primary)', fontSize: 'var(--text-md)' }}>
+                                {formatCurrency(customSessions * pkg.single_pack_price)}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="btn btn-primary" disabled={!selectedPackageId} onClick={() => setStep(2)}
-              style={{ opacity: selectedPackageId ? 1 : 0.5, cursor: selectedPackageId ? 'pointer' : 'not-allowed' }}>
+            <button className="btn btn-primary" disabled={!selectedPackageId && !useCustom} onClick={() => setStep(2)}
+              style={{ opacity: (selectedPackageId || useCustom) ? 1 : 0.5, cursor: (selectedPackageId || useCustom) ? 'pointer' : 'not-allowed' }}>
               Lanjut ke Pembayaran <ArrowRight size={16} />
             </button>
           </div>
@@ -201,9 +269,11 @@ export default function StudentRenewPage() {
           <div className="card card-cream" style={{ padding: 'var(--space-4)', marginBottom: 'var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
             <div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)', marginBottom: 2 }}>Paket dipilih</div>
-              <div style={{ fontWeight: 700 }}>{selectedPkg.title}</div>
+              <div style={{ fontWeight: 700 }}>{useCustom ? `Custom (${customSessions} Sesi)` : selectedPkg.title}</div>
             </div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>
+              {formatCurrency(useCustom ? customSessions * selectedPkg.single_pack_price : selectedPkg.price)}
+            </div>
           </div>
 
           {/* Payment method tabs */}
@@ -238,7 +308,9 @@ export default function StudentRenewPage() {
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--primary)' }}>{b.norek}</div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>a/n {b.an}</div>
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--primary)' }}>
+                      {formatCurrency(useCustom ? customSessions * selectedPkg.single_pack_price : selectedPkg.price)}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -246,7 +318,9 @@ export default function StudentRenewPage() {
               <div style={{ textAlign: 'center', padding: 'var(--space-4)' }}>
                 <QrCode size={80} style={{ color: 'var(--primary)', margin: '0 auto var(--space-3)' }} />
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>Scan QRIS untuk membayar</div>
-                <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(selectedPkg.price)}</div>
+                <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>
+                  {formatCurrency(useCustom ? customSessions * selectedPkg.single_pack_price : selectedPkg.price)}
+                </div>
               </div>
             )}
           </div>
@@ -281,9 +355,9 @@ export default function StudentRenewPage() {
           <h3 style={{ fontFamily: 'var(--font-sans)', marginBottom: 'var(--space-4)' }}>Konfirmasi Perpanjangan</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-5)' }}>
             {[
-              { label: 'Paket', value: selectedPkg.title },
-              { label: 'Total Bayar', value: formatCurrency(selectedPkg.price) },
-              { label: 'Sesi Tambahan', value: `+${selectedPkg.total_sessions} Sesi` },
+              { label: 'Paket', value: useCustom ? `${selectedPkg.title} (Custom)` : selectedPkg.title },
+              { label: 'Total Bayar', value: formatCurrency(useCustom ? customSessions * selectedPkg.single_pack_price : selectedPkg.price) },
+              { label: 'Sesi Tambahan', value: `+${useCustom ? customSessions : selectedPkg.total_sessions} Sesi` },
               { label: 'Metode', value: paymentMethod === 'transfer' ? 'Transfer Bank' : 'QRIS' },
               { label: 'Bukti', value: paymentFileName },
             ].map((r, i) => (

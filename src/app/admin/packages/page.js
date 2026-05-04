@@ -29,7 +29,7 @@ export default function AdminPackagesPage() {
     const { data: progData } = await supabase.from('programs').select('*').order('id');
     if (progData) setPrograms(progData);
 
-    const { data: renData } = await supabase.from('renewals').select('*, students(*, users(*)), programs(title)').order('created_at', { ascending: false });
+    const { data: renData } = await supabase.from('renewals').select('*, students(*, users(*)), programs(title, price, single_pack_price)').order('created_at', { ascending: false });
     if (renData) setRenewals(renData);
     
     setLoading(false);
@@ -98,7 +98,7 @@ export default function AdminPackagesPage() {
     const student = renewal.students;
     if (student) {
       await supabase.from('students').update({
-        remaining_sessions: (student.remaining_sessions || 0) + renewal.session_count
+        remaining_sessions: (student.remaining_sessions || 0) + (renewal.requested_sessions || 0)
       }).eq('id', student.id);
     }
     alert('Perpanjangan berhasil disetujui. Sesi siswa telah ditambah.');
@@ -299,8 +299,10 @@ export default function AdminPackagesPage() {
                     </span>
                   </div>
                   <h3 style={{ fontSize: 'var(--text-md)', marginBottom: 4 }}>{r.students?.users?.name || 'Siswa Unknown'} <span style={{ color: 'var(--neutral-400)', fontWeight: 400 }}>({r.students?.users?.email})</span></h3>
-                  <p style={{ color: 'var(--neutral-600)', fontSize: 'var(--text-sm)', marginBottom: 2 }}>Membeli: <strong>{r.package_name}</strong> - {r.programs?.title}</p>
-                  <p style={{ color: 'var(--neutral-600)', fontSize: 'var(--text-sm)', marginBottom: 0 }}>Total Bayar: <strong>{formatCurrency(r.amount)}</strong> (+ {r.session_count} Sesi)</p>
+                  <p style={{ color: 'var(--neutral-600)', fontSize: 'var(--text-sm)', marginBottom: 2 }}>Membeli: <strong>{r.package_name || r.programs?.title}</strong></p>
+                  <p style={{ color: 'var(--neutral-600)', fontSize: 'var(--text-sm)', marginBottom: 0 }}>
+                    Total Bayar: <strong>{formatCurrency(r.amount || (r.requested_sessions * (r.programs?.single_pack_price || 0)) || r.programs?.price || 0)}</strong> (+ {r.requested_sessions || 0} Sesi)
+                  </p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   {r.payment_proof_url && (

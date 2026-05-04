@@ -9,7 +9,7 @@ import { programs, formatCurrency, getRandomQuestions, pretestResults, getKelasF
 import { 
   Upload, CheckCircle, ArrowLeft, ArrowRight, User, Mail, Phone, 
   CreditCard, QrCode, Building, Package, Layers, Brain, Clock,
-  AlertCircle, Award
+  AlertCircle, Award, Sparkles
 } from 'lucide-react';
 
 export default function RegisterPage() {
@@ -17,7 +17,8 @@ export default function RegisterPage() {
   const [formData, setFormData] = useState({
     fullName: '', email: '', phone: '', jenjang: '', kelas: '',
     programId: '',
-    packageType: '', // 'single' or 'bundle'
+    packageType: '', // 'single', 'bundle', or 'custom'
+    requestedSessions: 1,
     paymentFile: null, paymentFileName: '',
   });
 
@@ -28,6 +29,7 @@ export default function RegisterPage() {
     return true;
   });
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [pretestQuestions, setPretestQuestions] = useState([]);
   const [pretestAnswers, setPretestAnswers] = useState({});
@@ -60,7 +62,7 @@ export default function RegisterPage() {
   };
 
   const handleSelectPackage = (programId, packageType) => {
-    setFormData({ ...formData, programId: String(programId), packageType });
+    setFormData({ ...formData, programId: String(programId), packageType, requestedSessions: packageType === 'single' ? 1 : packageType === 'bundle' ? (programs.find(p => p.id === programId)?.totalSessions || 0) : formData.requestedSessions });
     // Reset pretest if program changed
     setPretestQuestions([]);
     setPretestAnswers({});
@@ -105,10 +107,12 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!formData.paymentFile) {
       alert('Silakan upload bukti pembayaran');
       return;
     }
+    setIsSubmitting(true);
 
     try {
       const form = new FormData();
@@ -116,6 +120,7 @@ export default function RegisterPage() {
       form.append('email', formData.email);
       form.append('phone', formData.phone);
       form.append('programId', formData.programId);
+      form.append('requestedSessions', formData.requestedSessions);
       form.append('file', formData.paymentFile);
       // We can also send jenjang, kelas, pretest score, package type, etc.
 
@@ -133,6 +138,8 @@ export default function RegisterPage() {
       setSubmitted(true);
     } catch (err) {
       alert('Terjadi kesalahan sistem');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -148,7 +155,7 @@ export default function RegisterPage() {
   ];
 
   const canProceedStep1 = formData.fullName && formData.email && formData.phone && formData.jenjang && formData.kelas;
-  const canProceedStep2 = formData.programId && formData.packageType;
+  const canProceedStep2 = formData.programId && formData.packageType && (formData.packageType !== 'custom' || (formData.requestedSessions > 0));
   const canProceedStep3 = pretestSubmitted;
 
   if (submitted) {
@@ -375,7 +382,7 @@ export default function RegisterPage() {
                                     <Clock size={13} /> {program.singlePackDuration}
                                   </div>
                                   <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                                    {program.singlePackFeatures.map((f, i) => (
+                                    {program.single_pack_features?.map((f, i) => (
                                       <li key={i} style={{
                                         fontSize: 'var(--text-sm)', color: 'var(--neutral-600)',
                                         padding: '3px 0', display: 'flex', alignItems: 'center', gap: 6,
@@ -384,6 +391,45 @@ export default function RegisterPage() {
                                       </li>
                                     ))}
                                   </ul>
+
+                                  {/* Custom session input appears inside Single Pack card when selected */}
+                                  {isSelectedSingle && (
+                                    <div 
+                                      className="animate-fadeIn"
+                                      onClick={(e) => e.stopPropagation()}
+                                      style={{
+                                        marginTop: 'var(--space-4)',
+                                        paddingTop: 'var(--space-4)',
+                                        borderTop: '1px dashed var(--cream-300)',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+                                        <Sparkles size={14} style={{ color: 'var(--primary)' }} />
+                                        <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--primary)' }}>UPGRADE KE CUSTOM SESI?</span>
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                        <div style={{ position: 'relative', flex: 1 }}>
+                                          <input 
+                                            type="number" min="1" max="100"
+                                            value={formData.requestedSessions}
+                                            onChange={(e) => setFormData({...formData, requestedSessions: parseInt(e.target.value) || 1})}
+                                            style={{
+                                              width: '100%', padding: '8px 12px', borderRadius: '8px', 
+                                              border: '1px solid var(--primary)', fontWeight: 700,
+                                              fontSize: 'var(--text-sm)'
+                                            }}
+                                          />
+                                          <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>Sesi</span>
+                                        </div>
+                                      </div>
+                                      <div style={{ marginTop: 'var(--space-2)', textAlign: 'right' }}>
+                                        <div style={{ fontSize: '10px', color: 'var(--neutral-400)' }}>Total:</div>
+                                        <div style={{ fontWeight: 700, color: 'var(--primary)', fontSize: 'var(--text-md)' }}>
+                                          {formatCurrency(formData.requestedSessions * program.singlePackPrice)}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
 
                                 {/* Bundle Pack (Right) */}
@@ -445,7 +491,7 @@ export default function RegisterPage() {
                                   </ul>
                                 </div>
                               </div>
-                            </div>
+                             </div>
                           );
                         })}
                       </div>
@@ -639,11 +685,13 @@ export default function RegisterPage() {
                           <div>
                             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>Paket Dipilih</div>
                             <div style={{ fontWeight: 600, color: 'var(--neutral-800)' }}>
-                              {selectedProgram.name} — {formData.packageType === 'single' ? 'Single Pack' : 'Bundling'}
+                              {selectedProgram.name} — {formData.packageType === 'single' ? (formData.requestedSessions > 1 ? `Custom (${formData.requestedSessions} Sesi)` : 'Single Pack') : 'Bundling'}
                             </div>
                           </div>
                           <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--primary)' }}>
-                            {formatCurrency(formData.packageType === 'single' ? selectedProgram.singlePackPrice : selectedProgram.price)}
+                            {formatCurrency(
+                              formData.packageType === 'single' ? (formData.requestedSessions * selectedProgram.singlePackPrice) : selectedProgram.price
+                            )}
                           </div>
                         </div>
                       )}
@@ -740,9 +788,11 @@ export default function RegisterPage() {
                           </div>
                           <div className="card card-cream card-flat" style={{ padding: 'var(--space-4)' }}>
                             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', marginBottom: 2 }}>Paket</div>
-                            <div style={{ fontWeight: 600 }}>
-                              {formData.packageType === 'single' ? `Single Pack — ${formatCurrency(selectedProgram?.singlePackPrice)}` : `Bundling — ${formatCurrency(selectedProgram?.price)}`}
-                            </div>
+                          <div style={{ fontWeight: 600 }}>
+                            {formData.packageType === 'single' ? 
+                              (formData.requestedSessions > 1 ? `Custom (${formData.requestedSessions} Sesi) — ${formatCurrency(formData.requestedSessions * selectedProgram?.singlePackPrice)}` : `Single Pack — ${formatCurrency(selectedProgram?.singlePackPrice)}`) : 
+                              `Bundling — ${formatCurrency(selectedProgram?.price)}`}
+                          </div>
                           </div>
                         </div>
                         {pretestScore !== null && (
@@ -788,8 +838,8 @@ export default function RegisterPage() {
                         Lanjut <ArrowRight size={16} />
                       </button>
                     ) : (
-                      <button type="submit" className="btn btn-success btn-lg">
-                        <CheckCircle size={18} /> Kirim Pendaftaran
+                      <button type="submit" className="btn btn-success btn-lg" disabled={isSubmitting}>
+                        <CheckCircle size={18} /> {isSubmitting ? 'Mengirim...' : 'Kirim Pendaftaran'}
                       </button>
                     )}
                   </div>

@@ -40,6 +40,7 @@ export async function POST(request) {
       .insert({
         student_id: parseInt(studentId),
         program_id: parseInt(programId),
+        requested_sessions: formData.get('requested_sessions') ? parseInt(formData.get('requested_sessions')) : null,
         payment_proof_url: urlData.publicUrl,
         status: 'pending'
       });

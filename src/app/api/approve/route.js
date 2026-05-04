@@ -56,8 +56,8 @@ export async function POST(req) {
       role: 'student'
     });
 
-    // Masukkan ke public.students dengan sisa sesi sesuai program
-    const totalSessions = reg.programs?.total_sessions || 0;
+    // Masukkan ke public.students dengan sisa sesi sesuai program atau request custom
+    const totalSessions = reg.requested_sessions || reg.programs?.total_sessions || 0;
     await supabase.from('students').insert({
       user_id: userId,
       program_id: reg.program_id,

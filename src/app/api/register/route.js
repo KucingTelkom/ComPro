@@ -40,6 +40,7 @@ export async function POST(req) {
       email: email,
       phone: phone,
       program_id: parseInt(programId),
+      requested_sessions: formData.get('requestedSessions') ? parseInt(formData.get('requestedSessions')) : null,
       payment_proof_url: fileUrl,
       status: 'pending',
     });
