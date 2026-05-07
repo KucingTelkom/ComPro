@@ -8,7 +8,7 @@ import { students } from '@/lib/data';
 import StudentRenewalPopup from '@/components/StudentRenewalPopup';
 import { 
   LayoutDashboard, Calendar, BookOpen, MessageSquare, 
-  LogOut, GraduationCap, Menu, X, RefreshCw, ClipboardList
+  LogOut, GraduationCap, Menu, X, RefreshCw, ClipboardList, BarChart3
 } from 'lucide-react';
 
 const navItems = [
@@ -16,6 +16,7 @@ const navItems = [
   { href: '/student/schedule', label: 'Jadwal', icon: Calendar },
   { href: '/student/materials', label: 'Materi', icon: BookOpen },
   { href: '/student/tryout', label: 'Tryout', icon: ClipboardList },
+  { href: '/student/analytics', label: 'Analitik', icon: BarChart3 },
   { href: '/student/feedback', label: 'Feedback', icon: MessageSquare },
   { href: '/student/renew', label: 'Perpanjang Paket', icon: RefreshCw },
 ];

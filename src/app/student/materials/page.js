@@ -48,7 +48,14 @@ export default function StudentMaterialsPage() {
           .order('id', { ascending: true });
           
         if (matData) {
-          setStudentMaterials(matData);
+          const now = new Date();
+          const processedMaterials = matData.map(m => {
+            if (m.is_locked && m.unlock_at && new Date(m.unlock_at) <= now) {
+              return { ...m, is_locked: false };
+            }
+            return m;
+          });
+          setStudentMaterials(processedMaterials);
         }
       }
       setLoading(false);

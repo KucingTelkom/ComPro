@@ -6,6 +6,13 @@ import { formatDateTime } from '@/lib/data';
 import { Clock, MapPin, Video, ExternalLink } from 'lucide-react';
 import { createClient } from '@/lib/supabase/browser-client';
 
+const getDayName = (dateStr) => {
+  if (!dateStr) return 'HRI';
+  const d = new Date(dateStr);
+  const days = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
+  return days[d.getDay()];
+};
+
 export default function StudentSchedulePage() {
   const { user } = useAuth();
   const [schedule, setSchedule] = useState([]);
@@ -19,25 +26,76 @@ export default function StudentSchedulePage() {
       
       const { data: studentData } = await supabase
         .from('students')
-        .select('program_id')
+        .select('id, program_id')
         .eq('user_id', user.id)
         .single();
         
       if (studentData) {
-        const { data } = await supabase
+        let combinedSchedules = [];
+        const now = new Date();
+
+        const { data: progSchedules } = await supabase
           .from('schedules')
           .select('*')
           .eq('program_id', studentData.program_id);
+
+        const { data: accessData } = await supabase
+          .from('schedule_access')
+          .select('schedules(*)')
+          .eq('student_id', studentData.id);
+
+        const accessSchedules = accessData ? accessData.map(a => a.schedules).filter(Boolean) : [];
+        const allSchedules = [...(progSchedules || []), ...accessSchedules];
+        const scheduleData = Array.from(new Map(allSchedules.map(item => [item.id, item])).values());
+        
+        if (scheduleData.length > 0) {
+          combinedSchedules = [...combinedSchedules, ...scheduleData.map(s => ({
+            ...s,
+            id: `sch-${s.id}`,
+            type: 'mentoring'
+          }))];
+        }
+
+        const { data: tryoutData } = await supabase
+          .from('tryouts')
+          .select('*')
+          .eq('program_id', studentData.program_id);
           
-        if (data) setSchedule(data);
+        if (tryoutData) {
+          combinedSchedules = [...combinedSchedules, ...tryoutData.map(t => ({
+            id: `to-${t.id}`,
+            subject: `Tryout: ${t.title}`,
+            start_time: t.start_time,
+            end_time: t.end_time,
+            type: 'tryout'
+          }))];
+        }
+
+        const { data: matData } = await supabase
+          .from('materials')
+          .select('*')
+          .eq('program_id', studentData.program_id);
+          
+        if (matData) {
+          const exams = matData.filter(m => m.type === 'quiz' && m.start_time);
+          combinedSchedules = [...combinedSchedules, ...exams.map(e => ({
+            id: `exam-${e.id}`,
+            subject: `Ujian: ${e.title}`,
+            start_time: e.start_time,
+            end_time: e.end_time,
+            type: 'exam'
+          }))];
+        }
+
+        const upcomingSchedules = combinedSchedules.filter(sch => new Date(sch.end_time) > now);
+        upcomingSchedules.sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+        
+        setSchedule(upcomingSchedules);
       }
       setLoading(false);
     };
     fetchSchedule();
   }, [user]);
-
-  const dayOrder = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-  const sorted = [...schedule].sort((a, b) => dayOrder.indexOf(a.day_of_week) - dayOrder.indexOf(b.day_of_week));
 
   if (loading) {
     return <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>Memuat jadwal...</div>;
@@ -53,11 +111,11 @@ export default function StudentSchedulePage() {
       </div>
 
       <div className="schedule-grid">
-        {sorted.map((sch) => (
+        {schedule.map((sch) => (
           <div className="schedule-item" key={sch.id}>
             <div className="schedule-day">
-              <div className="day-name">{sch.day_of_week ? sch.day_of_week.slice(0, 3) : 'HRI'}</div>
-              <div className="day-sub">{sch.day_of_week}</div>
+              <div className="day-name">{sch.day_of_week ? sch.day_of_week.slice(0, 3) : getDayName(sch.start_time)}</div>
+              <div className="day-sub" style={{ fontSize: '10px' }}>{sch.start_time ? new Date(sch.start_time).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'}) : sch.day_of_week}</div>
             </div>
             <div className="schedule-divider" />
             <div className="schedule-detail" style={{ flex: 1 }}>

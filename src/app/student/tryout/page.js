@@ -31,11 +31,14 @@ export default function StudentTryoutPage() {
         
         const { data: toData } = await supabase
           .from('tryouts')
-          .select('*, questions(id)')
+          .select('*, exam_questions(count)')
           .eq('program_id', studentData.program_id)
           .order('id', { ascending: false });
           
-        if (toData) setAvailableTryouts(toData);
+        if (toData) setAvailableTryouts(toData.map(t => ({
+          ...t,
+          questionCount: t.exam_questions?.[0]?.count || 0
+        })));
 
         const { data: attemptData } = await supabase
           .from('tryout_attempts')
@@ -106,7 +109,7 @@ export default function StudentTryoutPage() {
                     </div>
                     <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--text-lg)', marginBottom: 'var(--space-2)' }}>{t.title}</h3>
                     <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', flexWrap: 'wrap' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BookOpen size={14} /> {t.questions?.length || 0} soal</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BookOpen size={14} /> {t.questionCount || 0} soal</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={14} /> {t.duration_minutes} menit</span>
                       {t.end_time && <span>Tutup: {formatDate(t.end_time)}</span>}
                     </div>

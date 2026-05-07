@@ -9,7 +9,7 @@ export default function AdminTryoutsPage() {
   const [tryouts, setTryouts] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
-  
+
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -25,15 +25,15 @@ export default function AdminTryoutsPage() {
   const fetchTryouts = async () => {
     setLoading(true);
     const supabase = createClient();
-    
+
     const { data: progData } = await supabase.from('programs').select('*');
     if (progData) setPrograms(progData);
 
-    const { data: tryoutData } = await supabase.from('tryouts').select('*, questions(count)').order('created_at', { ascending: false });
+    const { data: tryoutData } = await supabase.from('tryouts').select('*, exam_questions(count)').order('created_at', { ascending: false });
     if (tryoutData) {
       setTryouts(tryoutData.map(t => ({
         ...t,
-        jumlahSoal: t.questions?.[0]?.count || 0
+        jumlahSoal: t.exam_questions?.[0]?.count || 0
       })));
     }
     setLoading(false);
@@ -51,9 +51,9 @@ export default function AdminTryoutsPage() {
 
   const handleSave = async () => {
     if (!form.title || !form.jenjang || !form.kelas || !form.start_time || !form.end_time || !form.program_id) return;
-    
+
     const supabase = createClient();
-    
+
     const tryoutData = {
       title: form.title,
       program_id: Number(form.program_id),
@@ -71,23 +71,45 @@ export default function AdminTryoutsPage() {
     } else {
       const { data: newTryout } = await supabase.from('tryouts').insert(tryoutData).select().single();
       if (newTryout && form.autoSelect) {
-        // Generate mock questions for the new tryout
-        const mockQuestions = Array.from({ length: Number(form.jumlahSoal) }).map((_, i) => ({
-          tryout_id: newTryout.id,
-          question_text: `Pertanyaan contoh ${i + 1} untuk ${form.title}`,
-          option_a: 'Jawaban A',
-          option_b: 'Jawaban B',
-          option_c: 'Jawaban C',
-          option_d: 'Jawaban D',
-          option_e: 'Jawaban E',
-          correct_answer: ['A', 'B', 'C', 'D', 'E'][Math.floor(Math.random() * 5)],
-          explanation: 'Ini adalah penjelasan contoh.',
-        }));
-        await supabase.from('questions').insert(mockQuestions);
+        // Build query dynamically based on filters
+        let query = supabase
+          .from('questions')
+          .select('id')
+          .eq('jenjang', form.jenjang)
+          .eq('kelas', Number(form.kelas));
+
+        // Only filter by mata_pelajaran if one was selected
+        if (form.mata_pelajaran) {
+          query = query.eq('mata_pelajaran', form.mata_pelajaran);
+        }
+
+        const { data: bankSoal } = await query.limit(Number(form.jumlahSoal) * 2);
+
+        if (bankSoal && bankSoal.length > 0) {
+          const shuffled = bankSoal.sort(() => 0.5 - Math.random()).slice(0, Number(form.jumlahSoal));
+          const examQuestions = shuffled.map((q, i) => ({
+            tryout_id: newTryout.id,
+            question_id: q.id,
+            order_num: i + 1
+          }));
+          await supabase.from('exam_questions').insert(examQuestions);
+        } else {
+          // Don't block — tryout was created successfully. Just warn via console.
+          console.warn('Peringatan: Tidak ada soal di Bank Soal yang sesuai kriteria. Tryout dibuat tanpa soal.');
+          // Non-blocking notification via alert after the fact
+          setTimeout(() => alert(`Tryout berhasil dibuat!\n\nCatatan: Tidak ada soal di Bank Soal yang cocok dengan filter (Jenjang: ${form.jenjang}, Kelas: ${form.kelas}${form.mata_pelajaran ? ', Mapel: ' + form.mata_pelajaran : ''}). Tambahkan soal ke Bank Soal lalu buat tryout baru, atau tambahkan soal secara manual.`), 100);
+        }
       }
     }
     fetchTryouts();
     resetForm();
+  };
+
+  const toLocalString = (iso) => {
+    if (!iso) return '';
+    const date = new Date(iso);
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
   };
 
   const startEdit = (t) => {
@@ -95,7 +117,7 @@ export default function AdminTryoutsPage() {
     setForm({
       title: t.title, jenjang: t.jenjang, kelas: String(t.kelas), mata_pelajaran: t.mata_pelajaran, program_id: String(t.program_id),
       jumlahSoal: t.jumlahSoal, duration_minutes: t.duration_minutes,
-      start_time: t.start_time ? t.start_time.slice(0, 16) : '', end_time: t.end_time ? t.end_time.slice(0, 16) : '',
+      start_time: toLocalString(t.start_time), end_time: toLocalString(t.end_time),
       is_active: t.is_active, autoSelect: false,
     });
     setShowForm(true);
@@ -134,11 +156,11 @@ export default function AdminTryoutsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div className="form-group">
                 <label className="form-label">Nama Tryout *</label>
-                <input className="form-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} placeholder="e.g. Tryout Matematika SD Kelas 5" />
+                <input className="form-input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="e.g. Tryout Matematika SD Kelas 5" />
               </div>
               <div className="form-group">
                 <label className="form-label">Program *</label>
-                <select className="form-input" value={form.program_id} onChange={e => setForm({...form, program_id: e.target.value})}>
+                <select className="form-input" value={form.program_id} onChange={e => setForm({ ...form, program_id: e.target.value })}>
                   <option value="">Pilih Program</option>
                   {programs.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
                 </select>
@@ -146,21 +168,21 @@ export default function AdminTryoutsPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Jenjang *</label>
-                  <select className="form-input" value={form.jenjang} onChange={e => setForm({...form, jenjang: e.target.value, kelas: '', mata_pelajaran: ''})}>
+                  <select className="form-input" value={form.jenjang} onChange={e => setForm({ ...form, jenjang: e.target.value, kelas: '', mata_pelajaran: '' })}>
                     <option value="">Pilih</option>
                     <option value="SD">SD</option><option value="SMP">SMP</option><option value="SMA">SMA</option>
                   </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Kelas *</label>
-                  <select className="form-input" value={form.kelas} onChange={e => setForm({...form, kelas: e.target.value})} disabled={!form.jenjang}>
+                  <select className="form-input" value={form.kelas} onChange={e => setForm({ ...form, kelas: e.target.value })} disabled={!form.jenjang}>
                     <option value="">Pilih</option>
                     {kelasOptions.map(k => <option key={k} value={k}>Kelas {k}</option>)}
                   </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Mata Pelajaran</label>
-                  <select className="form-input" value={form.mata_pelajaran} onChange={e => setForm({...form, mata_pelajaran: e.target.value})} disabled={!form.jenjang}>
+                  <select className="form-input" value={form.mata_pelajaran} onChange={e => setForm({ ...form, mata_pelajaran: e.target.value })} disabled={!form.jenjang}>
                     <option value="">Semua</option>
                     {mapelOptions.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
@@ -169,32 +191,32 @@ export default function AdminTryoutsPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Jumlah Soal</label>
-                  <input className="form-input" type="number" min={5} max={50} value={form.jumlahSoal} onChange={e => setForm({...form, jumlahSoal: e.target.value})} disabled={!!editTarget} />
+                  <input className="form-input" type="number" min={5} max={50} value={form.jumlahSoal} onChange={e => setForm({ ...form, jumlahSoal: e.target.value })} disabled={!!editTarget} />
                   {!!editTarget && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginTop: 4 }}>Jumlah soal tidak bisa diedit setelah dibuat</div>}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Durasi (menit)</label>
-                  <input className="form-input" type="number" min={5} max={180} value={form.duration_minutes} onChange={e => setForm({...form, duration_minutes: e.target.value})} />
+                  <input className="form-input" type="number" min={5} max={180} value={form.duration_minutes} onChange={e => setForm({ ...form, duration_minutes: e.target.value })} />
                 </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <div className="form-group">
                   <label className="form-label">Tanggal Buka *</label>
-                  <input className="form-input" type="datetime-local" value={form.start_time} onChange={e => setForm({...form, start_time: e.target.value})} />
+                  <input className="form-input" type="datetime-local" value={form.start_time} onChange={e => setForm({ ...form, start_time: e.target.value })} />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Tanggal Tutup *</label>
-                  <input className="form-input" type="datetime-local" value={form.end_time} onChange={e => setForm({...form, end_time: e.target.value})} />
+                  <input className="form-input" type="datetime-local" value={form.end_time} onChange={e => setForm({ ...form, end_time: e.target.value })} />
                 </div>
               </div>
               {!editTarget && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                  <input type="checkbox" checked={form.autoSelect} onChange={e => setForm({...form, autoSelect: e.target.checked})} />
+                  <input type="checkbox" checked={form.autoSelect} onChange={e => setForm({ ...form, autoSelect: e.target.checked })} />
                   Generate soal acak
                 </label>
               )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                <input type="checkbox" checked={form.is_active} onChange={e => setForm({...form, is_active: e.target.checked})} />
+                <input type="checkbox" checked={form.is_active} onChange={e => setForm({ ...form, is_active: e.target.checked })} />
                 Aktifkan tryout
               </label>
             </div>
@@ -258,11 +280,11 @@ export default function AdminTryoutsPage() {
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
               <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setDeleteTarget(null)}>Batal</button>
               <button className="btn btn-primary" style={{ flex: 1, background: 'var(--error)', borderColor: 'var(--error)' }}
-                onClick={async () => { 
+                onClick={async () => {
                   const supabase = createClient();
                   await supabase.from('tryouts').delete().eq('id', deleteTarget.id);
                   fetchTryouts();
-                  setDeleteTarget(null); 
+                  setDeleteTarget(null);
                 }}>Hapus</button>
             </div>
           </div>

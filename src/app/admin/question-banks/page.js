@@ -23,7 +23,8 @@ export default function QuestionBanksPage() {
 
   // New question form
   const [newQuestion, setNewQuestion] = useState({
-    text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: ''
+    jenjang: 'SD', text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: '',
+    tipe_soal: 'pilgan', tingkat_kesulitan: 'sedang', topik: '', correct_answer_text: ''
   });
 
   const fetchData = async () => {
@@ -59,20 +60,23 @@ export default function QuestionBanksPage() {
 
   const handleAddQuestion = async (e) => {
     e.preventDefault();
-    if (newQuestion.options.some(o => o.trim() === '')) return;
+    if (newQuestion.tipe_soal === 'pilgan' && newQuestion.options.some(o => o.trim() === '')) return;
 
     const supabase = createClient();
     const payload = {
       question_text: newQuestion.text,
-      jenjang: currentJenjang,
+      jenjang: newQuestion.jenjang,
       kelas: Number(newQuestion.kelas),
       mata_pelajaran: newQuestion.mataPelajaran,
-      option_a: newQuestion.options[0],
-      option_b: newQuestion.options[1],
-      option_c: newQuestion.options[2],
-      option_d: newQuestion.options[3],
-      option_e: newQuestion.options[4] || null,
-      correct_answer: optionLabels[newQuestion.correctIndex],
+      topik: newQuestion.topik,
+      tingkat_kesulitan: newQuestion.tingkat_kesulitan,
+      tipe_soal: newQuestion.tipe_soal,
+      option_a: newQuestion.tipe_soal === 'pilgan' ? newQuestion.options[0] : null,
+      option_b: newQuestion.tipe_soal === 'pilgan' ? newQuestion.options[1] : null,
+      option_c: newQuestion.tipe_soal === 'pilgan' ? newQuestion.options[2] : null,
+      option_d: newQuestion.tipe_soal === 'pilgan' ? newQuestion.options[3] : null,
+      option_e: newQuestion.tipe_soal === 'pilgan' ? (newQuestion.options[4] || null) : null,
+      correct_answer: newQuestion.tipe_soal === 'pilgan' ? optionLabels[newQuestion.correctIndex] : newQuestion.correct_answer_text,
       image_url: newQuestion.imageUrl || null,
     };
 
@@ -81,7 +85,7 @@ export default function QuestionBanksPage() {
       setQuestions(prev => [data, ...prev]);
     }
     
-    setNewQuestion({ text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: '' });
+    setNewQuestion({ jenjang: 'SD', text: '', options: ['', '', '', ''], correctIndex: 0, imageUrl: '', audioUrl: '', kelas: '', mataPelajaran: '', tipe_soal: 'pilgan', tingkat_kesulitan: 'sedang', topik: '', correct_answer_text: '' });
     setShowAddQuestion(false);
   };
 
@@ -118,12 +122,15 @@ export default function QuestionBanksPage() {
       question_text: editingQuestion.text,
       kelas: Number(editingQuestion.kelas),
       mata_pelajaran: editingQuestion.mataPelajaran,
-      option_a: editingQuestion.options[0],
-      option_b: editingQuestion.options[1],
-      option_c: editingQuestion.options[2],
-      option_d: editingQuestion.options[3],
-      option_e: editingQuestion.options[4] || null,
-      correct_answer: optionLabels[editingQuestion.correctIndex],
+      topik: editingQuestion.topik,
+      tingkat_kesulitan: editingQuestion.tingkat_kesulitan,
+      tipe_soal: editingQuestion.tipe_soal,
+      option_a: editingQuestion.tipe_soal === 'pilgan' ? editingQuestion.options[0] : null,
+      option_b: editingQuestion.tipe_soal === 'pilgan' ? editingQuestion.options[1] : null,
+      option_c: editingQuestion.tipe_soal === 'pilgan' ? editingQuestion.options[2] : null,
+      option_d: editingQuestion.tipe_soal === 'pilgan' ? editingQuestion.options[3] : null,
+      option_e: editingQuestion.tipe_soal === 'pilgan' ? (editingQuestion.options[4] || null) : null,
+      correct_answer: editingQuestion.tipe_soal === 'pilgan' ? optionLabels[editingQuestion.correctIndex] : editingQuestion.correct_answer_text,
       image_url: editingQuestion.imageUrl || null,
     };
     
@@ -225,9 +232,22 @@ export default function QuestionBanksPage() {
             <Plus size={18} style={{ color: 'var(--primary)' }} /> Tambah Soal Baru
           </h3>
           <form onSubmit={handleAddQuestion}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
               <div className="form-group">
-                <label className="form-label">Kelas</label>
+                <label className="form-label">Jenjang *</label>
+                <select
+                  className="form-select"
+                  value={newQuestion.jenjang}
+                  onChange={e => setNewQuestion({ ...newQuestion, jenjang: e.target.value, kelas: '', mataPelajaran: '' })}
+                  required
+                >
+                  <option value="SD">SD</option>
+                  <option value="SMP">SMP</option>
+                  <option value="SMA">SMA</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Kelas *</label>
                 <select
                   className="form-select"
                   value={newQuestion.kelas}
@@ -235,13 +255,13 @@ export default function QuestionBanksPage() {
                   required
                 >
                   <option value="">Pilih Kelas</option>
-                  {getKelasForJenjang(currentJenjang).map(k => (
+                  {getKelasForJenjang(newQuestion.jenjang).map(k => (
                     <option key={k} value={k}>Kelas {k}</option>
                   ))}
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">Mata Pelajaran</label>
+                <label className="form-label">Mata Pelajaran *</label>
                 <select
                   className="form-select"
                   value={newQuestion.mataPelajaran}
@@ -249,10 +269,32 @@ export default function QuestionBanksPage() {
                   required
                 >
                   <option value="">Pilih Mata Pelajaran</option>
-                  {getMataPelajaranList(currentJenjang).map(mp => (
+                  {getMataPelajaranList(newQuestion.jenjang).map(mp => (
                     <option key={mp} value={mp}>{mp}</option>
                   ))}
                 </select>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+              <div className="form-group">
+                <label className="form-label">Tipe Soal</label>
+                <select className="form-select" value={newQuestion.tipe_soal} onChange={e => setNewQuestion({...newQuestion, tipe_soal: e.target.value})}>
+                  <option value="pilgan">Pilihan Ganda</option>
+                  <option value="isian">Isian Singkat</option>
+                  <option value="esai">Esai</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Tingkat Kesulitan</label>
+                <select className="form-select" value={newQuestion.tingkat_kesulitan} onChange={e => setNewQuestion({...newQuestion, tingkat_kesulitan: e.target.value})}>
+                  <option value="mudah">Mudah</option>
+                  <option value="sedang">Sedang</option>
+                  <option value="sulit">Sulit</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Topik Materi</label>
+                <input className="form-input" placeholder="Contoh: Aljabar" value={newQuestion.topik} onChange={e => setNewQuestion({...newQuestion, topik: e.target.value})} required />
               </div>
             </div>
             <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
@@ -309,49 +351,63 @@ export default function QuestionBanksPage() {
               </div>
             </div>
 
-            <label className="form-label" style={{ marginBottom: 'var(--space-3)' }}>Pilihan Jawaban</label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
-              {newQuestion.options.map((opt, i) => (
-                <div key={i} style={{
-                  display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                  padding: 'var(--space-2) var(--space-3)',
-                  border: `2px solid ${newQuestion.correctIndex === i ? 'var(--primary)' : 'var(--cream-200)'}`,
-                  borderRadius: 'var(--radius-md)',
-                  background: newQuestion.correctIndex === i ? 'rgba(139,115,85,0.04)' : 'white',
-                  transition: 'all 0.2s',
-                }}>
-                  <button
-                    type="button"
-                    onClick={() => setNewQuestion({ ...newQuestion, correctIndex: i })}
-                    style={{
-                      width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
-                      border: `2px solid ${newQuestion.correctIndex === i ? 'var(--primary)' : 'var(--neutral-300)'}`,
-                      background: newQuestion.correctIndex === i ? 'var(--primary)' : 'white',
-                      color: newQuestion.correctIndex === i ? 'white' : 'var(--neutral-500)',
-                      fontWeight: 700, fontSize: 'var(--text-xs)',
-                      cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}
-                  >
-                    {optionLabels[i]}
-                  </button>
-                  <input
-                    className="form-input"
-                    placeholder={`Pilihan ${optionLabels[i]}`}
-                    value={opt}
-                    onChange={e => {
-                      const opts = [...newQuestion.options];
-                      opts[i] = e.target.value;
-                      setNewQuestion({ ...newQuestion, options: opts });
-                    }}
-                    required
-                    style={{ border: 'none', padding: '4px 8px', flex: 1 }}
-                  />
+            {newQuestion.tipe_soal === 'pilgan' ? (
+              <>
+                <label className="form-label" style={{ marginBottom: 'var(--space-3)' }}>Pilihan Jawaban</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+                  {newQuestion.options.map((opt, i) => (
+                    <div key={i} style={{
+                      display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+                      padding: 'var(--space-2) var(--space-3)',
+                      border: `2px solid ${newQuestion.correctIndex === i ? 'var(--primary)' : 'var(--cream-200)'}`,
+                      borderRadius: 'var(--radius-md)',
+                      background: newQuestion.correctIndex === i ? 'rgba(139,115,85,0.04)' : 'white',
+                      transition: 'all 0.2s',
+                    }}>
+                      <button
+                        type="button"
+                        onClick={() => setNewQuestion({ ...newQuestion, correctIndex: i })}
+                        style={{
+                          width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
+                          border: `2px solid ${newQuestion.correctIndex === i ? 'var(--primary)' : 'var(--neutral-300)'}`,
+                          background: newQuestion.correctIndex === i ? 'var(--primary)' : 'white',
+                          color: newQuestion.correctIndex === i ? 'white' : 'var(--neutral-500)',
+                          fontWeight: 700, fontSize: 'var(--text-xs)',
+                          cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}
+                      >
+                        {optionLabels[i]}
+                      </button>
+                      <input
+                        className="form-input"
+                        placeholder={`Pilihan ${optionLabels[i]}`}
+                        value={opt}
+                        onChange={e => {
+                          const opts = [...newQuestion.options];
+                          opts[i] = e.target.value;
+                          setNewQuestion({ ...newQuestion, options: opts });
+                        }}
+                        required
+                        style={{ border: 'none', padding: '4px 8px', flex: 1 }}
+                      />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginBottom: 'var(--space-4)' }}>
-              Klik huruf (A/B/C/D) untuk memilih jawaban yang benar
-            </p>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-400)', marginBottom: 'var(--space-4)' }}>
+                  Klik huruf (A/B/C/D) untuk memilih jawaban yang benar
+                </p>
+              </>
+            ) : newQuestion.tipe_soal === 'isian' ? (
+              <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
+                <label className="form-label">Kunci Jawaban Tepat</label>
+                <input className="form-input" placeholder="Masukkan jawaban pasti..." value={newQuestion.correct_answer_text} onChange={e => setNewQuestion({...newQuestion, correct_answer_text: e.target.value})} required />
+              </div>
+            ) : (
+              <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
+                <label className="form-label">Rubrik Penilaian / Kunci Esai</label>
+                <textarea className="form-input" rows={3} placeholder="Masukkan poin-poin penting jawaban..." value={newQuestion.correct_answer_text} onChange={e => setNewQuestion({...newQuestion, correct_answer_text: e.target.value})} required />
+              </div>
+            )}
 
             <div style={{ display: 'flex', gap: 'var(--space-3)', justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary" onClick={() => setShowAddQuestion(false)}>Batal</button>
@@ -400,6 +456,28 @@ export default function QuestionBanksPage() {
                       <option key={mp} value={mp}>{mp}</option>
                     ))}
                   </select>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+                <div className="form-group">
+                  <label className="form-label">Tipe Soal</label>
+                  <select className="form-select" value={editingQuestion.tipe_soal} onChange={e => setEditingQuestion({...editingQuestion, tipe_soal: e.target.value})}>
+                    <option value="pilgan">Pilihan Ganda</option>
+                    <option value="isian">Isian Singkat</option>
+                    <option value="esai">Esai</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Tingkat Kesulitan</label>
+                  <select className="form-select" value={editingQuestion.tingkat_kesulitan} onChange={e => setEditingQuestion({...editingQuestion, tingkat_kesulitan: e.target.value})}>
+                    <option value="mudah">Mudah</option>
+                    <option value="sedang">Sedang</option>
+                    <option value="sulit">Sulit</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Topik Materi</label>
+                  <input className="form-input" placeholder="Contoh: Aljabar" value={editingQuestion.topik} onChange={e => setEditingQuestion({...editingQuestion, topik: e.target.value})} required />
                 </div>
               </div>
               <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
@@ -454,44 +532,59 @@ export default function QuestionBanksPage() {
                 </div>
               </div>
 
-              <label className="form-label" style={{ marginBottom: 'var(--space-3)' }}>Pilihan Jawaban</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
-                {editingQuestion.options.map((opt, i) => (
-                  <div key={i} style={{
-                    display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                    padding: 'var(--space-2) var(--space-3)',
-                    border: `2px solid ${editingQuestion.correctIndex === i ? 'var(--primary)' : 'var(--cream-200)'}`,
-                    borderRadius: 'var(--radius-md)',
-                    background: editingQuestion.correctIndex === i ? 'rgba(139,115,85,0.04)' : 'white',
-                  }}>
-                    <button
-                      type="button"
-                      onClick={() => setEditingQuestion({ ...editingQuestion, correctIndex: i })}
-                      style={{
-                        width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
-                        border: `2px solid ${editingQuestion.correctIndex === i ? 'var(--primary)' : 'var(--neutral-300)'}`,
-                        background: editingQuestion.correctIndex === i ? 'var(--primary)' : 'white',
-                        color: editingQuestion.correctIndex === i ? 'white' : 'var(--neutral-500)',
-                        fontWeight: 700, fontSize: 'var(--text-xs)',
-                        cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      }}
-                    >
-                      {optionLabels[i]}
-                    </button>
-                    <input
-                      className="form-input"
-                      value={opt}
-                      onChange={e => {
-                        const opts = [...editingQuestion.options];
-                        opts[i] = e.target.value;
-                        setEditingQuestion({ ...editingQuestion, options: opts });
-                      }}
-                      required
-                      style={{ border: 'none', padding: '4px 8px', flex: 1 }}
-                    />
+              {editingQuestion.tipe_soal === 'pilgan' ? (
+                <>
+                  <label className="form-label" style={{ marginBottom: 'var(--space-3)' }}>Pilihan Jawaban</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+                    {editingQuestion.options.map((opt, i) => (
+                      <div key={i} style={{
+                        display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+                        padding: 'var(--space-2) var(--space-3)',
+                        border: `2px solid ${editingQuestion.correctIndex === i ? 'var(--primary)' : 'var(--cream-200)'}`,
+                        borderRadius: 'var(--radius-md)',
+                        background: editingQuestion.correctIndex === i ? 'rgba(139,115,85,0.04)' : 'white',
+                      }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingQuestion({ ...editingQuestion, correctIndex: i })}
+                          style={{
+                            width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
+                            border: `2px solid ${editingQuestion.correctIndex === i ? 'var(--primary)' : 'var(--neutral-300)'}`,
+                            background: editingQuestion.correctIndex === i ? 'var(--primary)' : 'white',
+                            color: editingQuestion.correctIndex === i ? 'white' : 'var(--neutral-500)',
+                            fontWeight: 700, fontSize: 'var(--text-xs)',
+                            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          }}
+                        >
+                          {optionLabels[i]}
+                        </button>
+                        <input
+                          className="form-input"
+                          value={opt}
+                          onChange={e => {
+                            const opts = [...editingQuestion.options];
+                            opts[i] = e.target.value;
+                            setEditingQuestion({ ...editingQuestion, options: opts });
+                          }}
+                          required
+                          style={{ border: 'none', padding: '4px 8px', flex: 1 }}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              ) : editingQuestion.tipe_soal === 'isian' ? (
+                <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
+                  <label className="form-label">Kunci Jawaban Tepat</label>
+                  <input className="form-input" placeholder="Masukkan jawaban pasti..." value={editingQuestion.correct_answer_text} onChange={e => setEditingQuestion({...editingQuestion, correct_answer_text: e.target.value})} required />
+                </div>
+              ) : (
+                <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
+                  <label className="form-label">Rubrik Penilaian / Kunci Esai</label>
+                  <textarea className="form-input" rows={3} placeholder="Masukkan poin-poin penting jawaban..." value={editingQuestion.correct_answer_text} onChange={e => setEditingQuestion({...editingQuestion, correct_answer_text: e.target.value})} required />
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setEditingQuestion(null)} style={{ flex: 1 }}>Batal</button>
                 <button type="submit" className="btn btn-primary" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
@@ -572,6 +665,17 @@ export default function QuestionBanksPage() {
                     <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: 'var(--cream-100)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)' }}>
                       {q.mata_pelajaran}
                     </span>
+                    {q.topik && (
+                      <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: 'var(--cream-100)', color: 'var(--neutral-600)', borderRadius: 'var(--radius-sm)' }}>
+                        {q.topik}
+                      </span>
+                    )}
+                    <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: 'var(--primary-dark)', color: 'white', borderRadius: 'var(--radius-sm)' }}>
+                      {q.tipe_soal === 'pilgan' ? 'Pilihan Ganda' : q.tipe_soal === 'isian' ? 'Isian' : 'Esai'}
+                    </span>
+                    <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 6px', background: q.tingkat_kesulitan === 'sulit' ? '#ef4444' : q.tingkat_kesulitan === 'mudah' ? '#22c55e' : '#f59e0b', color: 'white', borderRadius: 'var(--radius-sm)' }}>
+                      {q.tingkat_kesulitan?.toUpperCase() || 'SEDANG'}
+                    </span>
                   </div>
                   <div style={{
                     fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)',
@@ -590,11 +694,13 @@ export default function QuestionBanksPage() {
                   <button
                     onClick={(e) => { 
                       e.stopPropagation(); 
-                      const opts = [q.option_a, q.option_b, q.option_c, q.option_d];
+                      const opts = [q.option_a || '', q.option_b || '', q.option_c || '', q.option_d || ''];
                       if(q.option_e) opts.push(q.option_e);
                       setEditingQuestion({ 
                         ...q, text: q.question_text, imageUrl: q.image_url, mataPelajaran: q.mata_pelajaran,
-                        options: opts, correctIndex: optionLabels.indexOf(q.correct_answer) 
+                        options: opts, correctIndex: Math.max(0, optionLabels.indexOf(q.correct_answer)),
+                        tipe_soal: q.tipe_soal || 'pilgan', tingkat_kesulitan: q.tingkat_kesulitan || 'sedang',
+                        topik: q.topik || '', correct_answer_text: q.tipe_soal === 'pilgan' ? '' : (q.correct_answer || '')
                       }); 
                     }}
                     title="Edit"
@@ -637,35 +743,46 @@ export default function QuestionBanksPage() {
                       </div>
                     </div>
                   )}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
-                    {[q.option_a, q.option_b, q.option_c, q.option_d, q.option_e].filter(Boolean).map((opt, i) => (
-                      <div key={i} style={{
-                        display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                        padding: 'var(--space-2) var(--space-3)',
-                        borderRadius: 'var(--radius-md)',
-                        background: q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.08)' : 'var(--cream-50)',
-                        border: `1px solid ${q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.3)' : 'var(--cream-200)'}`,
-                      }}>
-                        <span style={{
-                          width: 24, height: 24, borderRadius: '50%', flexShrink: 0,
-                          background: q.correct_answer === optionLabels[i] ? '#22c55e' : 'var(--cream-200)',
-                          color: q.correct_answer === optionLabels[i] ? 'white' : 'var(--neutral-500)',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontWeight: 700, fontSize: 'var(--text-xs)',
+                  {q.tipe_soal === 'pilgan' || !q.tipe_soal ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
+                      {[q.option_a, q.option_b, q.option_c, q.option_d, q.option_e].filter(Boolean).map((opt, i) => (
+                        <div key={i} style={{
+                          display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+                          padding: 'var(--space-2) var(--space-3)',
+                          borderRadius: 'var(--radius-md)',
+                          background: q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.08)' : 'var(--cream-50)',
+                          border: `1px solid ${q.correct_answer === optionLabels[i] ? 'rgba(34,197,94,0.3)' : 'var(--cream-200)'}`,
                         }}>
-                          {optionLabels[i]}
-                        </span>
-                        <span style={{
-                          fontSize: 'var(--text-sm)',
-                          color: q.correct_answer === optionLabels[i] ? '#16a34a' : 'var(--neutral-600)',
-                          fontWeight: q.correct_answer === optionLabels[i] ? 600 : 400,
-                        }}>
-                          {opt}
-                          {q.correct_answer === optionLabels[i] && ' ✓'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                          <span style={{
+                            width: 24, height: 24, borderRadius: '50%', flexShrink: 0,
+                            background: q.correct_answer === optionLabels[i] ? '#22c55e' : 'var(--cream-200)',
+                            color: q.correct_answer === optionLabels[i] ? 'white' : 'var(--neutral-500)',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontWeight: 700, fontSize: 'var(--text-xs)',
+                          }}>
+                            {optionLabels[i]}
+                          </span>
+                          <span style={{
+                            fontSize: 'var(--text-sm)',
+                            color: q.correct_answer === optionLabels[i] ? '#16a34a' : 'var(--neutral-600)',
+                            fontWeight: q.correct_answer === optionLabels[i] ? 600 : 400,
+                          }}>
+                            {opt}
+                            {q.correct_answer === optionLabels[i] && ' ✓'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ padding: 'var(--space-3)', background: 'rgba(34,197,94,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(34,197,94,0.3)' }}>
+                      <p style={{ margin: 0, fontSize: 'var(--text-xs)', fontWeight: 600, color: '#16a34a', marginBottom: 4 }}>
+                        {q.tipe_soal === 'isian' ? 'KUNCI JAWABAN TEPAT:' : 'RUBRIK / POIN PENTING ESAI:'}
+                      </p>
+                      <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)', whiteSpace: 'pre-wrap' }}>
+                        {q.correct_answer}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

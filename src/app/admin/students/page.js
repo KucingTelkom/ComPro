@@ -71,8 +71,11 @@ export default function StudentsPage() {
         
       if (!error) {
         setStudents(students.map(s => s.id === editingStudent.id ? { ...s, remaining_sessions: editRemaining } : s));
+        setEditingStudent(null);
+      } else {
+        console.error('Error updating session:', error);
+        alert('Gagal mengedit sesi: ' + (error.message || JSON.stringify(error)));
       }
-      setEditingStudent(null);
     }
   };
 
@@ -256,11 +259,11 @@ export default function StudentsPage() {
                 background: 'rgba(139,115,85,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: 'var(--primary)', fontWeight: 700, fontSize: 'var(--text-md)'
               }}>
-                {editingStudent.name.charAt(0)}
+                {editingStudent.users?.name?.charAt(0) || '?'}
               </div>
               <div>
                 <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--text-md)', marginBottom: 0 }}>Edit Sesi</h3>
-                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', margin: 0 }}>{editingStudent.name}</p>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)', margin: 0 }}>{editingStudent.users?.name || 'Unknown Student'}</p>
               </div>
             </div>
 

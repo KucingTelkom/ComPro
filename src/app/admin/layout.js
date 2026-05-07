@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { 
   LayoutDashboard, Users, FileText, BookOpen, MessageSquare, 
-  LogOut, GraduationCap, Menu, X, Brain, Package, ClipboardList
+  LogOut, GraduationCap, Menu, X, Brain, Package, ClipboardList, Calendar
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -17,6 +17,7 @@ const navItems = [
   { href: '/admin/materials', label: 'Materi', icon: BookOpen },
   { href: '/admin/question-banks', label: 'Bank Soal', icon: Brain },
   { href: '/admin/tryouts', label: 'Tryout', icon: ClipboardList },
+  { href: '/admin/schedules', label: 'Mentoring Zoom', icon: Calendar },
   { href: '/admin/packages', label: 'Paket Program', icon: Package },
   { href: '/admin/feedback', label: 'Feedback', icon: MessageSquare },
 ];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, use } from 'react';
+import { useState, useEffect, useCallback, useRef, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { Clock, ChevronLeft, ChevronRight, CheckCircle, AlertCircle, ArrowLeft } from 'lucide-react';
@@ -29,6 +29,10 @@ export default function TryoutEnginePage({ params }) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Store attempt start_time and duration in refs so timer can recalculate
+  const attemptStartRef = useRef(null);
+  const durationSecondsRef = useRef(0);
+
   useEffect(() => {
     if (!user) return;
     const fetchData = async () => {
@@ -43,15 +47,45 @@ export default function TryoutEnginePage({ params }) {
       if (studentData) {
         setStudent(studentData);
         
+        // Fetch tryout data (without nested join to avoid PostgREST cache issues)
         const { data: tData } = await supabase
           .from('tryouts')
-          .select('*, questions(*)')
+          .select('*')
           .eq('id', id)
           .single();
           
         if (tData) {
           setTryout(tData);
-          setQuestions(tData.questions || []);
+
+          // Step 1: Fetch exam_questions separately (avoids nested join RLS/cache issues)
+          const { data: examQs } = await supabase
+            .from('exam_questions')
+            .select('order_num, question_id')
+            .eq('tryout_id', Number(id))
+            .order('order_num');
+
+          console.log('[DEBUG] examQs:', examQs);
+
+          // Step 2: Fetch actual question details using the IDs
+          if (examQs && examQs.length > 0) {
+            const qIds = examQs.map(eq => eq.question_id);
+            const { data: qData } = await supabase
+              .from('questions')
+              .select('*')
+              .in('id', qIds);
+
+            console.log('[DEBUG] qData:', qData);
+
+            if (qData) {
+              const qMap = {};
+              qData.forEach(q => { qMap[q.id] = q; });
+              const sortedQs = examQs
+                .sort((a, b) => a.order_num - b.order_num)
+                .map(eq => qMap[eq.question_id])
+                .filter(Boolean);
+              setQuestions(sortedQs);
+            }
+          }
           
           // Check for existing attempt
           const { data: attemptData } = await supabase
@@ -61,15 +95,18 @@ export default function TryoutEnginePage({ params }) {
             .eq('tryout_id', tData.id)
             .single();
             
+          const durationSecs = tData.duration_minutes * 60;
+          durationSecondsRef.current = durationSecs;
+
           if (attemptData) {
             if (attemptData.status === 'completed') {
               router.replace(`/student/tryout/${id}/result`);
               return;
             } else {
               setAttempt(attemptData);
-              const elapsed = Math.floor((new Date() - new Date(attemptData.start_time)) / 1000);
-              const remaining = Math.max(0, (tData.duration_minutes * 60) - elapsed);
-              setTimeLeft(remaining);
+              attemptStartRef.current = new Date(attemptData.start_time).getTime();
+              const elapsed = Math.floor((Date.now() - attemptStartRef.current) / 1000);
+              setTimeLeft(Math.max(0, durationSecs - elapsed));
             }
           } else {
             // Create new attempt
@@ -83,7 +120,8 @@ export default function TryoutEnginePage({ params }) {
               .select()
               .single();
             setAttempt(newAttempt);
-            setTimeLeft(tData.duration_minutes * 60);
+            attemptStartRef.current = newAttempt ? new Date(newAttempt.start_time).getTime() : Date.now();
+            setTimeLeft(durationSecs);
           }
         }
       }
@@ -99,13 +137,42 @@ export default function TryoutEnginePage({ params }) {
     }
   }, [answers, id]);
 
-  // Timer countdown
+  // Use a ref so the timer effect doesn't need handleSubmit in its deps
+  const handleSubmitRef = useRef(null);
+
+  // Timer — uses real clock so switching tabs doesn't break it
   useEffect(() => {
-    if (submitted || !tryout) return;
-    if (timeLeft <= 0) { handleSubmit(); return; }
-    const interval = setInterval(() => setTimeLeft(t => t - 1), 1000);
-    return () => clearInterval(interval);
-  }, [timeLeft, submitted]);
+    if (submitted || !tryout || !attemptStartRef.current) return;
+
+    const calcRemaining = () => {
+      const elapsed = Math.floor((Date.now() - attemptStartRef.current) / 1000);
+      return Math.max(0, durationSecondsRef.current - elapsed);
+    };
+
+    const tick = () => {
+      const remaining = calcRemaining();
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(intervalId);
+        handleSubmitRef.current?.();
+      }
+    };
+
+    // Immediately sync on mount / tab return
+    tick();
+    const intervalId = setInterval(tick, 1000);
+
+    // Recalculate when user comes back to this tab
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [submitted, tryout]);
 
   // Warn before leaving
   useEffect(() => {
@@ -117,27 +184,34 @@ export default function TryoutEnginePage({ params }) {
   const handleSubmit = useCallback(async () => {
     if (submitted || isSubmitting || !student || !attempt) return;
     setIsSubmitting(true);
+    // Keep ref in sync
+    handleSubmitRef.current = null; // prevent double-call from timer
     
     const supabase = createClient();
     
     let correct = 0;
     const dbAnswers = questions.map(q => {
-      const selected = answers[q.id];
-      const is_correct = selected === q.correct_answer;
-      if (is_correct) correct++;
+      const selected = answers[q.id] || '';
+      const is_correct = (!q.tipe_soal || q.tipe_soal === 'pilgan') 
+        ? selected === q.correct_answer 
+        : selected.trim().toLowerCase() === (q.correct_answer || '').trim().toLowerCase();
+        
+      if (is_correct && (!q.tipe_soal || q.tipe_soal !== 'esai')) correct++;
+      
       return {
         attempt_id: attempt.id,
         question_id: q.id,
-        selected_answer: selected || null,
+        student_answer: selected,
         is_correct
       };
     });
     
+    // Calculate score (exclude esai from auto score if we want, but for now just standard calc)
     const score = Math.round((correct / questions.length) * 100);
     
     // Insert answers
     if (dbAnswers.length > 0) {
-      await supabase.from('tryout_answers').insert(dbAnswers);
+      await supabase.from('student_answers').insert(dbAnswers);
     }
     
     // Update attempt
@@ -151,6 +225,11 @@ export default function TryoutEnginePage({ params }) {
     setSubmitted(true);
     router.replace(`/student/tryout/${id}/result`);
   }, [submitted, isSubmitting, answers, questions, student, attempt, id, router]);
+
+  // Keep the ref always pointing to latest handleSubmit
+  useEffect(() => {
+    handleSubmitRef.current = handleSubmit;
+  }, [handleSubmit]);
 
   const formatTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const answeredCount = Object.keys(answers).length;
@@ -216,31 +295,42 @@ export default function TryoutEnginePage({ params }) {
                 {currentQ.text}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {['A', 'B', 'C', 'D', 'E'].map((letter, idx) => {
-                  const optText = currentQ[`option_${letter.toLowerCase()}`];
-                  if (!optText) return null;
-                  const isSelected = answers[currentQ.id] === letter;
-                  return (
-                    <button key={letter} type="button" onClick={() => setAnswers(prev => ({ ...prev, [currentQ.id]: letter }))}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                        padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)',
-                        border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--cream-200)'}`,
-                        background: isSelected ? 'rgba(139,115,85,0.06)' : 'white',
-                        cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
-                        fontWeight: isSelected ? 600 : 400, color: 'var(--neutral-700)',
-                      }}>
-                      <span style={{
-                        width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontWeight: 700, fontSize: 'var(--text-xs)',
-                        background: isSelected ? 'var(--primary)' : 'var(--cream-100)',
-                        color: isSelected ? 'white' : 'var(--neutral-600)',
-                        transition: 'all 0.15s',
-                      }}>{letter}</span>
-                      {optText}
-                    </button>
-                  );
-                })}
+                {(!currentQ.tipe_soal || currentQ.tipe_soal === 'pilgan') ? (
+                  ['A', 'B', 'C', 'D', 'E'].map((letter, idx) => {
+                    const optText = currentQ[`option_${letter.toLowerCase()}`];
+                    if (!optText) return null;
+                    const isSelected = answers[currentQ.id] === letter;
+                    return (
+                      <button key={letter} type="button" onClick={() => setAnswers(prev => ({ ...prev, [currentQ.id]: letter }))}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                          padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)',
+                          border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--cream-200)'}`,
+                          background: isSelected ? 'rgba(139,115,85,0.06)' : 'white',
+                          cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
+                          fontWeight: isSelected ? 600 : 400, color: 'var(--neutral-700)',
+                        }}>
+                        <span style={{
+                          width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontWeight: 700, fontSize: 'var(--text-xs)',
+                          background: isSelected ? 'var(--primary)' : 'var(--cream-100)',
+                          color: isSelected ? 'white' : 'var(--neutral-600)',
+                          transition: 'all 0.15s',
+                        }}>{letter}</span>
+                        {optText}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <textarea
+                    className="form-input"
+                    rows={currentQ.tipe_soal === 'esai' ? 5 : 2}
+                    placeholder={`Ketik jawaban ${currentQ.tipe_soal === 'isian' ? 'singkat' : 'esai'} Anda di sini...`}
+                    value={answers[currentQ.id] || ''}
+                    onChange={(e) => setAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
+                    style={{ resize: 'vertical' }}
+                  />
+                )}
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'var(--space-5)' }}>
                 <button className="btn btn-secondary btn-sm" onClick={() => setCurrentIdx(i => Math.max(0, i - 1))} disabled={currentIdx === 0}>

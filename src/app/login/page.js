@@ -148,7 +148,7 @@ export default function LoginPage() {
               padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-sm)' 
             }}>
               <span style={{ color: 'var(--neutral-500)' }}>Siswa:</span>{' '}
-              <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>budi@student.lamasia.id</code> / <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>student123</code>
+              <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>super@mail.com</code> / <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>siswa575</code>
             </div>
           </div>
         </div>

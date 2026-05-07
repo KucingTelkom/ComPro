@@ -7,6 +7,13 @@ import { formatDateTime } from '@/lib/data';
 import { Calendar, BookOpen, MessageSquare, ArrowRight, Clock, Lock, Unlock, Sparkles, Package, RefreshCw, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/browser-client';
 
+const getDayName = (dateStr) => {
+  if (!dateStr) return 'HRI';
+  const d = new Date(dateStr);
+  const days = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
+  return days[d.getDay()];
+};
+
 export default function StudentDashboard() {
   const { user } = useAuth();
   const [student, setStudent] = useState(null);
@@ -31,13 +38,47 @@ export default function StudentDashboard() {
       if (studentData) {
         setStudent(studentData);
 
-        // 2. Fetch Schedules
-        const { data: scheduleData } = await supabase
+        let combinedSchedules = [];
+
+        // 2. Fetch Schedules (by program and by individual access)
+        const { data: progSchedules } = await supabase
           .from('schedules')
           .select('*')
           .eq('program_id', studentData.program_id);
+
+        const { data: accessData } = await supabase
+          .from('schedule_access')
+          .select('schedules(*)')
+          .eq('student_id', studentData.id);
+
+        const accessSchedules = accessData ? accessData.map(a => a.schedules).filter(Boolean) : [];
+        const allSchedules = [...(progSchedules || []), ...accessSchedules];
+        // Deduplicate schedules in case a schedule is both for the program and individually assigned
+        const scheduleData = Array.from(new Map(allSchedules.map(item => [item.id, item])).values());
         
-        if (scheduleData) setSchedule(scheduleData);
+        if (scheduleData) {
+          combinedSchedules = [...combinedSchedules, ...scheduleData.map(s => ({
+            ...s,
+            id: `sch-${s.id}`,
+            type: 'mentoring'
+          }))];
+        }
+
+        // 2b. Fetch Tryouts
+        const { data: tryoutData } = await supabase
+          .from('tryouts')
+          .select('*')
+          .eq('program_id', studentData.program_id);
+          
+        if (tryoutData) {
+          combinedSchedules = [...combinedSchedules, ...tryoutData.map(t => ({
+            id: `to-${t.id}`,
+            subject: `Tryout: ${t.title}`,
+            start_time: t.start_time,
+            end_time: t.end_time,
+            type: 'tryout'
+          }))];
+        }
 
         // 3. Fetch Materials
         const { data: matData } = await supabase
@@ -45,7 +86,26 @@ export default function StudentDashboard() {
           .select('*')
           .eq('program_id', studentData.program_id);
           
-        if (matData) setStudentMaterials(matData);
+        if (matData) {
+          const now = new Date();
+          const processedMaterials = matData.map(m => {
+            if (m.is_locked && m.unlock_at && new Date(m.unlock_at) <= now) {
+              return { ...m, is_locked: false };
+            }
+            return m;
+          });
+          setStudentMaterials(processedMaterials);
+
+          // 3b. Add Quiz/Exams to Schedules
+          const exams = processedMaterials.filter(m => m.type === 'quiz' && m.start_time);
+          combinedSchedules = [...combinedSchedules, ...exams.map(e => ({
+            id: `exam-${e.id}`,
+            subject: `Ujian: ${e.title}`,
+            start_time: e.start_time,
+            end_time: e.end_time,
+            type: 'exam'
+          }))];
+        }
 
         // 4. Fetch Feedbacks
         const { data: fbData } = await supabase
@@ -55,6 +115,12 @@ export default function StudentDashboard() {
           .order('created_at', { ascending: false });
           
         if (fbData) setStudentFeedback(fbData);
+
+        // Filter out expired schedules and sort
+        const now = new Date();
+        const upcomingSchedules = combinedSchedules.filter(sch => new Date(sch.end_time) > now);
+        upcomingSchedules.sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+        setSchedule(upcomingSchedules);
       }
       
       setLoading(false);
@@ -222,7 +288,7 @@ export default function StudentDashboard() {
                   textAlign: 'center', flexShrink: 0
                 }}>
                   <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--primary)', textTransform: 'uppercase' }}>
-                    {sch.day_of_week ? sch.day_of_week.slice(0, 3) : 'HRI'}
+                    {sch.day_of_week ? sch.day_of_week.slice(0, 3) : getDayName(sch.start_time)}
                   </div>
                 </div>
                 <div style={{ flex: 1 }}>
@@ -230,6 +296,11 @@ export default function StudentDashboard() {
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Clock size={10} /> {sch.start_time ? (formatDateTime(sch.start_time).split(',')[1] || formatDateTime(sch.start_time)) : ''} - {sch.end_time ? (formatDateTime(sch.end_time).split(',')[1] || formatDateTime(sch.end_time)) : ''}
                   </div>
+                  {sch.meeting_link && (
+                    <a href={sch.meeting_link} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none', background: 'rgba(139,115,85,0.1)', padding: '2px 8px', borderRadius: 4 }}>
+                      Join Zoom Mentoring
+                    </a>
+                  )}
                 </div>
               </div>
             ))}

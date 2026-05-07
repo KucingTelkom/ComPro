@@ -410,7 +410,7 @@ export default function RegisterPage() {
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                         <div style={{ position: 'relative', flex: 1 }}>
                                           <input 
-                                            type="number" min="1" max="100"
+                                            type="number" min="0" max="100"
                                             value={formData.requestedSessions}
                                             onChange={(e) => setFormData({...formData, requestedSessions: parseInt(e.target.value) || 1})}
                                             style={{
@@ -419,7 +419,7 @@ export default function RegisterPage() {
                                               fontSize: 'var(--text-sm)'
                                             }}
                                           />
-                                          <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>Sesi</span>
+                                          <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}></span>
                                         </div>
                                       </div>
                                       <div style={{ marginTop: 'var(--space-2)', textAlign: 'right' }}>

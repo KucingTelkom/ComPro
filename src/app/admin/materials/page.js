@@ -463,8 +463,28 @@ export default function MaterialsPage() {
   // Add form state
   const [showAdd, setShowAdd] = useState(false);
   const [newMaterial, setNewMaterial] = useState({
-    title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: ''
+    title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: '', startTime: '', endTime: '', selectedQuestions: []
   });
+  const [file, setFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  
+  const [bankSoal, setBankSoal] = useState([]);
+  const [showQuestionModal, setShowQuestionModal] = useState(false);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
+
+  const fetchBankSoal = async () => {
+    setLoadingQuestions(true);
+    const supabase = createClient();
+    const { data } = await supabase.from('questions').select('*').order('created_at', { ascending: false });
+    if (data) setBankSoal(data);
+    setLoadingQuestions(false);
+  };
+
+  useEffect(() => {
+    if (showQuestionModal && bankSoal.length === 0) {
+      fetchBankSoal();
+    }
+  }, [showQuestionModal]);
 
   // Modal states
   const [scheduleTarget, setScheduleTarget] = useState(null);
@@ -556,15 +576,48 @@ export default function MaterialsPage() {
     e.preventDefault();
     if (newMaterial.selectedStudents.length === 0) return;
 
-    let fileUrl = `/materials/new-${Date.now()}.pdf`;
+    if (newMaterial.type === 'document' && !file) {
+      alert("Silakan pilih file materi PDF terlebih dahulu!");
+      return;
+    }
+
+    if (newMaterial.type === 'quiz' && (!newMaterial.selectedQuestions || newMaterial.selectedQuestions.length === 0)) {
+      alert("Silakan pilih minimal 1 soal untuk Kuis Harian!");
+      return;
+    }
+
+    setUploading(true);
+    let fileUrl = '';
+
+    const supabase = createClient();
 
     if (newMaterial.type === 'video') {
       fileUrl = newMaterial.videoUrl;
     } else if (newMaterial.type === 'quiz') {
-      fileUrl = '/materials/quiz-mock.pdf';
-    }
+      fileUrl = '';
+    } else {
+      const uploadFormData = new FormData();
+      uploadFormData.append('file', file);
 
-    const supabase = createClient();
+      try {
+        const response = await fetch('/api/upload-material', {
+          method: 'POST',
+          body: uploadFormData,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'Gagal mengunggah file');
+        }
+
+        fileUrl = data.fileUrl;
+      } catch (err) {
+        setUploading(false);
+        alert('Gagal mengunggah file: ' + err.message);
+        return;
+      }
+    }
 
     // Insert into materials
     const { data: newMat } = await supabase.from('materials').insert({
@@ -572,6 +625,8 @@ export default function MaterialsPage() {
       title: newMaterial.title,
       file_url: fileUrl,
       type: newMaterial.type,
+      start_time: newMaterial.type === 'quiz' && newMaterial.startTime ? new Date(newMaterial.startTime).toISOString() : null,
+      end_time: newMaterial.type === 'quiz' && newMaterial.endTime ? new Date(newMaterial.endTime).toISOString() : null,
       is_locked: newMaterial.isLocked,
     }).select().single();
 
@@ -583,10 +638,21 @@ export default function MaterialsPage() {
       }));
       await supabase.from('material_access').insert(accesses);
 
+      if (newMaterial.type === 'quiz' && newMaterial.selectedQuestions.length > 0) {
+        const examQuestions = newMaterial.selectedQuestions.map((qId, idx) => ({
+          material_id: newMat.id,
+          question_id: qId,
+          order_num: idx + 1
+        }));
+        await supabase.from('exam_questions').insert(examQuestions);
+      }
+
       setMaterialsData(prev => [{ ...newMat, assignedStudentIds: newMaterial.selectedStudents }, ...prev]);
     }
 
-    setNewMaterial({ title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: '' });
+    setNewMaterial({ title: '', programId: '', type: 'document', isLocked: false, selectedStudents: [], videoUrl: '', startTime: '', endTime: '', selectedQuestions: [] });
+    setFile(null);
+    setUploading(false);
     setShowAdd(false);
   };
 
@@ -646,6 +712,22 @@ export default function MaterialsPage() {
                   <option value="quiz">Tryout / Kuis</option>
                 </select>
               </div>
+
+              {newMaterial.type === 'quiz' && (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Waktu Mulai Ujian</label>
+                    <input type="datetime-local" className="form-input" required
+                      value={newMaterial.startTime} onChange={e => setNewMaterial({...newMaterial, startTime: e.target.value})} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Waktu Selesai Ujian</label>
+                    <input type="datetime-local" className="form-input" required
+                      value={newMaterial.endTime} onChange={e => setNewMaterial({...newMaterial, endTime: e.target.value})} />
+                  </div>
+                </>
+              )}
+
               <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                 <label className="form-label">Media / File</label>
                 {newMaterial.type === 'video' ? (
@@ -657,16 +739,36 @@ export default function MaterialsPage() {
                   />
                 ) : newMaterial.type === 'quiz' ? (
                   <div style={{ padding: 'var(--space-4)', background: 'rgba(59, 130, 246, 0.05)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
-                    <span style={{ fontSize: 'var(--text-sm)', color: '#3b82f6', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
-                      <Brain size={16} /> Sistem akan meng-generate 10 soal secara acak dari Bank Soal untuk kuis ini.
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: 'var(--text-sm)', color: '#3b82f6', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
+                        <Brain size={16} /> {newMaterial.selectedQuestions?.length || 0} soal dipilih untuk kuis ini.
+                      </span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowQuestionModal(true)}>
+                        Pilih Soal
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <label className="file-upload-area" style={{ padding: 'var(--space-4)' }}>
-                    <input type="file" style={{ display: 'none' }} />
-                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>
+                  <label className="file-upload-area" style={{ padding: 'var(--space-4)', border: file ? '2px solid var(--primary)' : '2px dashed var(--cream-200)', background: file ? 'rgba(139,115,85,0.05)' : 'transparent', cursor: 'pointer', display: 'block', textAlign: 'center', borderRadius: 'var(--radius-md)' }}>
+                    <input 
+                      type="file" 
+                      style={{ display: 'none' }} 
+                      accept=".pdf"
+                      onChange={e => {
+                        const f = e.target.files[0];
+                        if (f) {
+                          if (f.size > 5 * 1024 * 1024) {
+                            alert("Ukuran file maksimal 5 MB!");
+                            e.target.value = null;
+                            return;
+                          }
+                          setFile(f);
+                        }
+                      }}
+                    />
+                    <span style={{ fontSize: 'var(--text-sm)', color: file ? 'var(--primary)' : 'var(--neutral-500)' }}>
                       <Upload size={16} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
-                      Klik untuk upload file PDF
+                      {file ? file.name : "Klik untuk upload file PDF (Maks 2 MB)"}
                     </span>
                   </label>
                 )}
@@ -690,10 +792,10 @@ export default function MaterialsPage() {
               <button type="button" className="btn btn-secondary" onClick={() => setShowAdd(false)}>Batal</button>
               <button
                 type="submit" className="btn btn-primary"
-                disabled={newMaterial.selectedStudents.length === 0}
-                style={{ opacity: newMaterial.selectedStudents.length === 0 ? 0.5 : 1 }}
+                disabled={newMaterial.selectedStudents.length === 0 || uploading}
+                style={{ opacity: newMaterial.selectedStudents.length === 0 || uploading ? 0.5 : 1 }}
               >
-                <Plus size={16} /> Simpan & Kirim Materi
+                {uploading ? 'Mengunggah...' : <><Plus size={16} /> Simpan & Kirim Materi</>}
               </button>
             </div>
           </form>
@@ -888,6 +990,60 @@ export default function MaterialsPage() {
           students={students}
           onClose={() => setViewRecipients(null)}
         />
+      )}
+
+      {/* Pilih Soal Modal */}
+      {showQuestionModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-4)' }}>
+          <div className="card animate-slideUp" style={{ padding: 'var(--space-6)', width: '100%', maxWidth: 700, maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+              <h3 style={{ margin: 0 }}>Pilih Soal dari Bank Soal</h3>
+              <button type="button" onClick={() => setShowQuestionModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={20} /></button>
+            </div>
+            
+            <div style={{ overflowY: 'auto', flex: 1, paddingRight: 'var(--space-2)' }}>
+              {loadingQuestions ? (
+                <div style={{ textAlign: 'center', padding: 'var(--space-4)' }}>Memuat soal...</div>
+              ) : bankSoal.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: 'var(--space-4)' }}>Belum ada soal di Bank Soal.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                  {bankSoal.map(q => {
+                    const isSelected = newMaterial.selectedQuestions?.includes(q.id);
+                    return (
+                      <div key={q.id} style={{
+                        padding: 'var(--space-3)', border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--cream-200)'}`,
+                        borderRadius: 'var(--radius-md)', background: isSelected ? 'rgba(139,115,85,0.05)' : 'white',
+                        display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', cursor: 'pointer'
+                      }} onClick={() => {
+                        const sel = newMaterial.selectedQuestions || [];
+                        setNewMaterial({...newMaterial, selectedQuestions: isSelected ? sel.filter(id => id !== q.id) : [...sel, q.id]});
+                      }}>
+                        <div style={{ marginTop: 2 }}>
+                          {isSelected ? <CheckSquare size={18} style={{ color: 'var(--primary)' }} /> : <Square size={18} style={{ color: 'var(--neutral-400)' }} />}
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '10px', background: 'var(--cream-100)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Kelas {q.kelas}</span>
+                            <span style={{ fontSize: '10px', background: 'var(--cream-100)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>{q.mata_pelajaran}</span>
+                            <span style={{ fontSize: '10px', background: 'var(--cream-100)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>{q.tipe_soal === 'pilgan' ? 'Pilihan Ganda' : q.tipe_soal === 'isian' ? 'Isian' : 'Esai'}</span>
+                          </div>
+                          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-800)', fontWeight: 500 }}>{q.question_text || q.text}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            
+            <div style={{ marginTop: 'var(--space-4)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-primary" onClick={() => setShowQuestionModal(false)}>
+                Selesai Memilih ({newMaterial.selectedQuestions?.length || 0} Soal)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

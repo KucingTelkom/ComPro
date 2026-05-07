@@ -107,6 +107,10 @@ CREATE TABLE public.tryouts (
     program_id INT REFERENCES public.programs(id) ON DELETE CASCADE,
     title VARCHAR(255) NOT NULL,
     description TEXT,
+    jenjang VARCHAR(50),
+    kelas INT,
+    mata_pelajaran VARCHAR(100),
+    is_active BOOLEAN DEFAULT true,
     start_time TIMESTAMPTZ, -- Kapan TO bisa mulai diakses
     end_time TIMESTAMPTZ,   -- Kapan TO ditutup
     duration_minutes INT NOT NULL DEFAULT 120,
@@ -116,17 +120,32 @@ CREATE TABLE public.tryouts (
 -- 10. QUESTIONS (Bank Soal)
 CREATE TABLE public.questions (
     id SERIAL PRIMARY KEY,
-    tryout_id INT REFERENCES public.tryouts(id) ON DELETE CASCADE,
+    jenjang VARCHAR(50),
+    kelas INT,
+    mata_pelajaran VARCHAR(100),
+    topik VARCHAR(255),
+    tingkat_kesulitan VARCHAR(20) DEFAULT 'sedang' CHECK (tingkat_kesulitan IN ('mudah', 'sedang', 'sulit')),
+    tipe_soal VARCHAR(50) DEFAULT 'pilgan' CHECK (tipe_soal IN ('pilgan', 'isian', 'esai')),
     question_text TEXT NOT NULL,
     image_url TEXT, -- Opsional jika ada gambar di soal
-    option_a TEXT NOT NULL,
-    option_b TEXT NOT NULL,
-    option_c TEXT NOT NULL,
-    option_d TEXT NOT NULL,
+    option_a TEXT,
+    option_b TEXT,
+    option_c TEXT,
+    option_d TEXT,
     option_e TEXT,
-    correct_answer VARCHAR(1) CHECK (correct_answer IN ('A', 'B', 'C', 'D', 'E')),
+    correct_answer TEXT,
     explanation TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 10b. EXAM QUESTIONS (Relasi soal dengan tryout/kuis)
+CREATE TABLE public.exam_questions (
+    id SERIAL PRIMARY KEY,
+    tryout_id INT REFERENCES public.tryouts(id) ON DELETE CASCADE,
+    question_id INT REFERENCES public.questions(id) ON DELETE CASCADE,
+    order_num INT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tryout_id, question_id)
 );
 
 -- 11. TRYOUT ATTEMPTS (Hasil pengerjaan siswa)
@@ -138,6 +157,17 @@ CREATE TABLE public.tryout_attempts (
     end_time TIMESTAMPTZ,
     score NUMERIC,
     status VARCHAR(50) DEFAULT 'ongoing' CHECK (status IN ('ongoing', 'completed'))
+);
+
+-- 12. STUDENT ANSWERS (Jawaban Siswa per Soal)
+CREATE TABLE public.student_answers (
+    id SERIAL PRIMARY KEY,
+    attempt_id INT REFERENCES public.tryout_attempts(id) ON DELETE CASCADE,
+    question_id INT REFERENCES public.questions(id) ON DELETE CASCADE,
+    student_answer TEXT,
+    is_correct BOOLEAN,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(attempt_id, question_id)
 );
 
 -- 12. TRYOUT ANSWERS (Jawaban detail siswa)

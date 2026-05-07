@@ -1,41 +1,51 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useState, useEffect, use } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { materials, questionBanks } from '@/lib/data';
+import { createClient } from '@/lib/supabase/browser-client';
 import {
   Brain, ArrowLeft, CheckCircle, Clock, AlertCircle, Award,
   ChevronLeft, ChevronRight
 } from 'lucide-react';
 
-export default function StudentQuizPage() {
-  const params = useParams();
+export default function StudentQuizPage({ params }) {
+  const { id } = use(params);
   const router = useRouter();
   const { user } = useAuth();
-  const materialId = Number(params.id);
+  const materialId = Number(id);
 
-  const material = materials.find(m => m.id === materialId);
+  const [material, setMaterial] = useState(null);
+  const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState(null);
   const [currentPage, setCurrentPage] = useState(0);
+  const [loading, setLoading] = useState(true);
 
-  // Get the questions for this quiz (memoized so it doesn't shuffle on re-render)
-  const questions = useMemo(() => {
-    if (!material) return [];
-    if (material.quizQuestionIds && material.quizQuestionIds.length > 0) {
-      const bank = questionBanks.find(b => b.programId === material.programId);
-      if (!bank) return [];
-      return material.quizQuestionIds
-        .map(qId => bank.questions.find(q => q.id === qId))
-        .filter(Boolean);
-    }
-    // Fallback: get random 20 from bank
-    const bank = questionBanks.find(b => b.programId === material.programId);
-    if (!bank) return [];
-    return [...bank.questions].sort(() => Math.random() - 0.5).slice(0, 20);
-  }, [material]);
+  useEffect(() => {
+    if (!user) return;
+    const fetchQuiz = async () => {
+      const supabase = createClient();
+      
+      const { data: mData } = await supabase
+        .from('materials')
+        .select('*, exam_questions(order_num, questions(*))')
+        .eq('id', materialId)
+        .single();
+        
+      if (mData) {
+        setMaterial(mData);
+        const sortedQuestions = (mData.exam_questions || [])
+          .sort((a, b) => a.order_num - b.order_num)
+          .map(eq => eq.questions)
+          .filter(Boolean);
+        setQuestions(sortedQuestions);
+      }
+      setLoading(false);
+    };
+    fetchQuiz();
+  }, [user, materialId]);
 
   const questionsPerPage = 5;
   const totalPages = Math.ceil(questions.length / questionsPerPage);
@@ -44,16 +54,22 @@ export default function StudentQuizPage() {
     (currentPage + 1) * questionsPerPage
   );
 
-  const handleAnswer = (questionId, optionIndex) => {
+  const handleAnswer = (questionId, value) => {
     if (submitted) return;
-    setAnswers(prev => ({ ...prev, [questionId]: optionIndex }));
+    setAnswers(prev => ({ ...prev, [questionId]: value }));
   };
 
   const handleSubmit = () => {
     let correct = 0;
     questions.forEach(q => {
-      if (answers[q.id] === q.correctIndex) correct++;
+      const selected = answers[q.id] || '';
+      const isCorrect = (!q.tipe_soal || q.tipe_soal === 'pilgan') 
+        ? selected === q.correct_answer 
+        : selected.trim().toLowerCase() === (q.correct_answer || '').trim().toLowerCase();
+        
+      if (isCorrect && (!q.tipe_soal || q.tipe_soal !== 'esai')) correct++;
     });
+    
     const finalScore = Math.round((correct / questions.length) * 100);
     setScore(finalScore);
     setSubmitted(true);
@@ -62,7 +78,11 @@ export default function StudentQuizPage() {
 
   const allAnswered = questions.length > 0 && Object.keys(answers).length === questions.length;
   const answeredCount = Object.keys(answers).length;
-  const optionLabels = ['A', 'B', 'C', 'D'];
+  const optionLabels = ['A', 'B', 'C', 'D', 'E'];
+
+  if (loading) {
+    return <div style={{ padding: 'var(--space-10)', textAlign: 'center' }}>Memuat kuis...</div>;
+  }
 
   if (!material) {
     return (
@@ -96,7 +116,7 @@ export default function StudentQuizPage() {
             <Brain size={24} style={{ color: 'var(--primary)' }} />
             {material.title}
           </h1>
-          <p>{questions.length} soal pilihan ganda</p>
+          <p>{questions.length} soal kuis</p>
         </div>
       </div>
 
@@ -138,9 +158,6 @@ export default function StudentQuizPage() {
           <div style={{ fontSize: '3rem', fontWeight: 800, color: 'var(--neutral-800)' }}>
             {score}<span style={{ fontSize: '1.2rem', fontWeight: 400, color: 'var(--neutral-500)' }}>/100</span>
           </div>
-          <div style={{ fontSize: 'var(--text-md)', color: 'var(--neutral-600)', marginTop: 'var(--space-2)' }}>
-            Benar: <strong>{questions.filter(q => answers[q.id] === q.correctIndex).length}</strong> dari {questions.length} soal
-          </div>
           <div style={{
             marginTop: 'var(--space-3)', padding: 'var(--space-3)',
             borderRadius: 'var(--radius-md)',
@@ -158,19 +175,22 @@ export default function StudentQuizPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
         {pageQuestions.map((q, pageIdx) => {
           const globalIdx = currentPage * questionsPerPage + pageIdx;
-          const userAnswer = answers[q.id];
-          const isAnswered = userAnswer !== undefined;
+          const userAnswer = answers[q.id] || '';
+          const isAnswered = answers[q.id] !== undefined && String(answers[q.id]).trim() !== '';
+          const isCorrect = (!q.tipe_soal || q.tipe_soal === 'pilgan') 
+            ? userAnswer === q.correct_answer 
+            : userAnswer.trim().toLowerCase() === (q.correct_answer || '').trim().toLowerCase();
 
           return (
             <div key={q.id} className="card" style={{
               padding: 'var(--space-5)',
               border: submitted
-                ? `2px solid ${userAnswer === q.correctIndex ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`
+                ? `2px solid ${isCorrect ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`
                 : isAnswered
                   ? '2px solid var(--primary)'
                   : '1px solid var(--cream-200)',
               background: submitted
-                ? (userAnswer === q.correctIndex ? 'rgba(34,197,94,0.02)' : 'rgba(239,68,68,0.02)')
+                ? (isCorrect ? 'rgba(34,197,94,0.02)' : 'rgba(239,68,68,0.02)')
                 : 'white',
             }}>
               {/* Question text */}
@@ -188,82 +208,98 @@ export default function StudentQuizPage() {
                   {globalIdx + 1}
                 </span>
                 <div style={{ flex: 1 }}>
+                  {q.imageUrl && <img src={q.imageUrl} alt="" style={{ maxWidth: '100%', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', border: '1px solid var(--cream-200)' }} />}
                   <span style={{ fontWeight: 600, fontSize: 'var(--text-base)', color: 'var(--neutral-800)', lineHeight: 1.6 }}>
-                    {q.text}
+                    {q.question_text || q.text}
                   </span>
                   {submitted && (
                     <div style={{
                       marginTop: 'var(--space-2)',
                       fontSize: 'var(--text-xs)',
                       fontWeight: 600,
-                      color: userAnswer === q.correctIndex ? '#16a34a' : '#dc2626',
+                      color: isCorrect ? '#16a34a' : '#dc2626',
                     }}>
-                      {userAnswer === q.correctIndex ? '✓ Jawaban benar' : `✗ Jawaban salah — yang benar: ${optionLabels[q.correctIndex]}`}
+                      {isCorrect ? '✓ Jawaban benar' : `✗ Jawaban salah — Kunci Jawaban: ${q.correct_answer}`}
                     </div>
                   )}
                 </div>
               </div>
 
               {/* Options */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
-                {q.options.map((opt, i) => {
-                  const isSelected = userAnswer === i;
-                  const isCorrect = q.correctIndex === i;
-                  let borderColor = 'var(--cream-200)';
-                  let bg = 'white';
-                  let textColor = 'var(--neutral-700)';
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {(!q.tipe_soal || q.tipe_soal === 'pilgan') ? (
+                  optionLabels.map((letter) => {
+                    const optText = q[`option_${letter.toLowerCase()}`];
+                    if (!optText) return null;
+                    const isSelected = userAnswer === letter;
+                    const isCorrectOpt = q.correct_answer === letter;
+                    
+                    let borderColor = 'var(--cream-200)';
+                    let bg = 'white';
+                    let textColor = 'var(--neutral-700)';
 
-                  if (submitted) {
-                    if (isCorrect) {
-                      borderColor = '#22c55e';
-                      bg = 'rgba(34,197,94,0.08)';
-                      textColor = '#16a34a';
-                    } else if (isSelected && !isCorrect) {
-                      borderColor = '#ef4444';
-                      bg = 'rgba(239,68,68,0.08)';
-                      textColor = '#dc2626';
+                    if (submitted) {
+                      if (isCorrectOpt) {
+                        borderColor = '#22c55e';
+                        bg = 'rgba(34,197,94,0.08)';
+                        textColor = '#16a34a';
+                      } else if (isSelected && !isCorrectOpt) {
+                        borderColor = '#ef4444';
+                        bg = 'rgba(239,68,68,0.08)';
+                        textColor = '#dc2626';
+                      }
+                    } else if (isSelected) {
+                      borderColor = 'var(--primary)';
+                      bg = 'rgba(139,115,85,0.06)';
                     }
-                  } else if (isSelected) {
-                    borderColor = 'var(--primary)';
-                    bg = 'rgba(139,115,85,0.06)';
-                  }
 
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => handleAnswer(q.id, i)}
-                      disabled={submitted}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                        padding: 'var(--space-3) var(--space-4)',
-                        border: `2px solid ${borderColor}`,
-                        borderRadius: 'var(--radius-md)',
-                        background: bg,
-                        cursor: submitted ? 'default' : 'pointer',
-                        textAlign: 'left',
-                        transition: 'all 0.15s ease',
-                        fontSize: 'var(--text-sm)',
-                        color: textColor,
-                      }}
-                    >
-                      <span style={{
-                        width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
-                        border: `2px solid ${isSelected && !submitted ? 'var(--primary)' : submitted && isCorrect ? '#22c55e' : submitted && isSelected ? '#ef4444' : 'var(--neutral-300)'}`,
-                        background: isSelected && !submitted ? 'var(--primary)' : submitted && isCorrect ? '#22c55e' : submitted && isSelected && !isCorrect ? '#ef4444' : 'white',
-                        color: (isSelected || (submitted && (isCorrect || isSelected))) ? 'white' : 'var(--neutral-500)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontWeight: 700, fontSize: 'var(--text-xs)',
-                        transition: 'all 0.15s ease',
-                      }}>
-                        {submitted && isCorrect ? '✓' : optionLabels[i]}
-                      </span>
-                      <span style={{ fontWeight: isSelected || (submitted && isCorrect) ? 600 : 400 }}>
-                        {opt}
-                      </span>
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={letter}
+                        type="button"
+                        onClick={() => handleAnswer(q.id, letter)}
+                        disabled={submitted}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                          padding: 'var(--space-3) var(--space-4)',
+                          border: `2px solid ${borderColor}`,
+                          borderRadius: 'var(--radius-md)',
+                          background: bg,
+                          cursor: submitted ? 'default' : 'pointer',
+                          textAlign: 'left',
+                          transition: 'all 0.15s ease',
+                          fontSize: 'var(--text-sm)',
+                          color: textColor,
+                        }}
+                      >
+                        <span style={{
+                          width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
+                          border: `2px solid ${isSelected && !submitted ? 'var(--primary)' : submitted && isCorrectOpt ? '#22c55e' : submitted && isSelected ? '#ef4444' : 'var(--neutral-300)'}`,
+                          background: isSelected && !submitted ? 'var(--primary)' : submitted && isCorrectOpt ? '#22c55e' : submitted && isSelected && !isCorrectOpt ? '#ef4444' : 'white',
+                          color: (isSelected || (submitted && (isCorrectOpt || isSelected))) ? 'white' : 'var(--neutral-500)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontWeight: 700, fontSize: 'var(--text-xs)',
+                          transition: 'all 0.15s ease',
+                        }}>
+                          {submitted && isCorrectOpt ? '✓' : letter}
+                        </span>
+                        <span style={{ fontWeight: isSelected || (submitted && isCorrectOpt) ? 600 : 400 }}>
+                          {optText}
+                        </span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <textarea
+                    className="form-input"
+                    rows={q.tipe_soal === 'esai' ? 5 : 2}
+                    placeholder={`Ketik jawaban ${q.tipe_soal === 'isian' ? 'singkat' : 'esai'} Anda di sini...`}
+                    value={userAnswer}
+                    onChange={(e) => handleAnswer(q.id, e.target.value)}
+                    disabled={submitted}
+                    style={{ resize: 'vertical' }}
+                  />
+                )}
               </div>
             </div>
           );
@@ -317,8 +353,12 @@ export default function StudentQuizPage() {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           {questions.map((q, idx) => {
-            const isAnswered = answers[q.id] !== undefined;
+            const isAnswered = answers[q.id] !== undefined && String(answers[q.id]).trim() !== '';
             const isCurrentPage = Math.floor(idx / questionsPerPage) === currentPage;
+            const isCorrect = (!q.tipe_soal || q.tipe_soal === 'pilgan') 
+              ? answers[q.id] === q.correct_answer 
+              : String(answers[q.id] || '').trim().toLowerCase() === (q.correct_answer || '').trim().toLowerCase();
+              
             return (
               <button
                 key={q.id}
@@ -327,7 +367,7 @@ export default function StudentQuizPage() {
                   width: 32, height: 32, borderRadius: 'var(--radius-sm)',
                   border: `2px solid ${isCurrentPage ? 'var(--primary)' : 'transparent'}`,
                   background: submitted
-                    ? (answers[q.id] === q.correctIndex ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)')
+                    ? (isCorrect ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)')
                     : isAnswered ? 'var(--primary)' : 'var(--cream-100)',
                   color: isAnswered && !submitted ? 'white' : 'var(--neutral-600)',
                   fontSize: 'var(--text-xs)', fontWeight: 600,

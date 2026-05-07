@@ -236,7 +236,7 @@ export default function StudentRenewPage() {
                                   fontSize: 'var(--text-sm)'
                                 }}
                               />
-                              <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}>Sesi</span>
+                              <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 'var(--text-xs)', color: 'var(--neutral-400)' }}></span>
                             </div>
                             <div style={{ textAlign: 'right' }}>
                               <div style={{ fontSize: '10px', color: 'var(--neutral-400)' }}>Total:</div>
@@ -251,7 +251,8 @@ export default function StudentRenewPage() {
                   </div>
                 );
               })}
-
+
+
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

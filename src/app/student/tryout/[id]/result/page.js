@@ -31,7 +31,7 @@ export default function TryoutResultPage({ params }) {
       if (studentData) {
         const { data: tData } = await supabase
           .from('tryouts')
-          .select('*, questions(*)')
+          .select('*, exam_questions(order_num, questions(*))')
           .eq('id', id)
           .single();
 
@@ -50,7 +50,7 @@ export default function TryoutResultPage({ params }) {
             setResult(attemptData);
 
             const { data: answersData } = await supabase
-              .from('tryout_answers')
+              .from('student_answers')
               .select('*')
               .eq('attempt_id', attemptData.id);
 
@@ -72,7 +72,9 @@ export default function TryoutResultPage({ params }) {
 
   if (loading) return <div style={{ padding: 'var(--space-10)', textAlign: 'center' }}>Memuat hasil...</div>;
 
-  const questions = tryout?.questions || [];
+  const questions = tryout?.exam_questions
+    ? [...tryout.exam_questions].sort((a, b) => a.order_num - b.order_num).map(eq => eq.questions).filter(Boolean)
+    : [];
 
   const scoreColor = result?.score >= 80 ? '#22c55e' : result?.score >= 60 ? '#eab308' : '#ef4444';
   const scoreBg = result?.score >= 80 ? 'rgba(34,197,94,0.06)' : result?.score >= 60 ? 'rgba(234,179,8,0.06)' : 'rgba(239,68,68,0.06)';
@@ -142,9 +144,9 @@ export default function TryoutResultPage({ params }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         {questions.map((q, idx) => {
           const ansRecord = answersMap[q.id];
-          const isUnanswered = !ansRecord || !ansRecord.selected_answer;
+          const isUnanswered = !ansRecord || !ansRecord.student_answer;
           const isCorrect = ansRecord?.is_correct;
-          const userAnswer = ansRecord?.selected_answer;
+          const userAnswer = ansRecord?.student_answer || '';
           
           return (
             <div key={q.id} className="card" style={{
@@ -160,15 +162,16 @@ export default function TryoutResultPage({ params }) {
                   <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--neutral-800)', marginBottom: 'var(--space-2)', lineHeight: 1.6 }}>
                     {idx + 1}. {q.question_text || q.text}
                   </div>
-                  <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-xs)', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--text-xs)' }}>
                     {!isUnanswered && (
                       <span style={{ color: isCorrect ? '#16a34a' : '#dc2626', fontWeight: 600 }}>
-                        Jawaban kamu: {userAnswer} — {q[`option_${userAnswer.toLowerCase()}`]}
+                        Jawaban kamu: {userAnswer} {(!q.tipe_soal || q.tipe_soal === 'pilgan') && q[`option_${userAnswer.toLowerCase()}`] ? `— ${q[`option_${userAnswer.toLowerCase()}`]}` : ''}
                       </span>
                     )}
-                    {!isCorrect && (
+                    {!isCorrect && q.correct_answer && (
                       <span style={{ color: '#16a34a', fontWeight: 600 }}>
-                        ✓ Jawaban benar: {q.correct_answer} — {q[`option_${q.correct_answer.toLowerCase()}`]}
+                        {(!q.tipe_soal || q.tipe_soal === 'pilgan') ? '✓ Jawaban benar: ' : '💡 Kunci Jawaban: '}
+                        {q.correct_answer} {(!q.tipe_soal || q.tipe_soal === 'pilgan') && q[`option_${q.correct_answer.toLowerCase()}`] ? `— ${q[`option_${q.correct_answer.toLowerCase()}`]}` : ''}
                       </span>
                     )}
                   </div>
