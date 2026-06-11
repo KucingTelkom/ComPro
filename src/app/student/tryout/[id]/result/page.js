@@ -76,9 +76,7 @@ export default function TryoutResultPage({ params }) {
     ? [...tryout.exam_questions].sort((a, b) => a.order_num - b.order_num).map(eq => eq.questions).filter(Boolean)
     : [];
 
-  const scoreColor = result?.score >= 80 ? '#22c55e' : result?.score >= 60 ? '#eab308' : '#ef4444';
-  const scoreBg = result?.score >= 80 ? 'rgba(34,197,94,0.06)' : result?.score >= 60 ? 'rgba(234,179,8,0.06)' : 'rgba(239,68,68,0.06)';
-  const scoreLabel = result?.score >= 80 ? '🎉 Excellent!' : result?.score >= 60 ? '💪 Bagus!' : '📚 Semangat belajar lagi!';
+
 
   if (!tryout || !result) {
     return (
@@ -95,6 +93,12 @@ export default function TryoutResultPage({ params }) {
     : null;
   
   const correctCount = Object.values(answersMap).filter(a => a.is_correct).length;
+  const wrongCount = Object.values(answersMap).filter(a => !a.is_correct && a.student_answer).length;
+  const calculatedScore = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : (result?.score ?? 0);
+
+  const scoreColor = calculatedScore >= 80 ? '#22c55e' : calculatedScore >= 60 ? '#eab308' : '#ef4444';
+  const scoreBg = calculatedScore >= 80 ? 'rgba(34,197,94,0.06)' : calculatedScore >= 60 ? 'rgba(234,179,8,0.06)' : 'rgba(239,68,68,0.06)';
+  const scoreLabel = calculatedScore >= 80 ? '🎉 Excellent!' : calculatedScore >= 60 ? '💪 Bagus!' : '📚 Semangat belajar lagi!';
 
   return (
     <div className="animate-fadeIn">
@@ -110,7 +114,7 @@ export default function TryoutResultPage({ params }) {
       <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center', background: scoreBg, border: `2px solid ${scoreColor}30`, marginBottom: 'var(--space-6)' }}>
         <Award size={56} style={{ color: scoreColor, marginBottom: 'var(--space-4)' }} />
         <div style={{ fontSize: '4rem', fontWeight: 800, color: 'var(--neutral-900)', lineHeight: 1 }}>
-          {result.score}<span style={{ fontSize: '1.2rem', fontWeight: 400, color: 'var(--neutral-400)' }}>/100</span>
+          {calculatedScore}<span style={{ fontSize: '1.2rem', fontWeight: 400, color: 'var(--neutral-400)' }}>/100</span>
         </div>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 600, color: scoreColor, marginTop: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
           {scoreLabel}
@@ -121,7 +125,7 @@ export default function TryoutResultPage({ params }) {
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>Benar</div>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ef4444' }}>{questions.length - correctCount}</div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ef4444' }}>{wrongCount}</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--neutral-500)' }}>Salah</div>
           </div>
           <div style={{ textAlign: 'center' }}>

@@ -25,7 +25,8 @@ export const programs = [
       "Pilih mata pelajaran",
       "Materi per sesi"
     ],
-    icon: "book-open"
+    icon: "book-open",
+    banner: "/images/sd_program_banner.png"
   },
   {
     id: 2,
@@ -51,7 +52,8 @@ export const programs = [
       "Pilih mata pelajaran",
       "Materi per sesi"
     ],
-    icon: "graduation-cap"
+    icon: "graduation-cap",
+    banner: "/images/smp_program_banner.png"
   },
   {
     id: 3,
@@ -77,7 +79,8 @@ export const programs = [
       "Pilih mata pelajaran",
       "Materi per sesi"
     ],
-    icon: "trophy"
+    icon: "trophy",
+    banner: "/images/sma_program_banner.png"
   }
 ];
 

@@ -5,7 +5,7 @@ import { MessageCircle, X, Send } from 'lucide-react';
 
 const botResponses = [
   { keywords: ['program', 'kursus', 'bimbel'], response: 'Kami memiliki 3 program unggulan: Intensif UTBK SNBT 2026, Reguler SMA Kelas 10-12, dan Privat Olimpiade Sains. Masing-masing dirancang untuk kebutuhan belajar yang berbeda. Ingin tahu lebih detail tentang program tertentu?' },
-  { keywords: ['harga', 'biaya', 'bayar', 'tarif'], response: 'Biaya program kami mulai dari Rp 1.500.000 untuk Reguler SMA, Rp 2.500.000 untuk Intensif UTBK, dan Rp 4.000.000 untuk Privat Olimpiade. Pembayaran bisa melalui transfer bank, e-wallet, atau QRIS.' },
+  { keywords: ['harga', 'biaya', 'bayar', 'tarif'], response: 'Biaya program kami mulai dari Rp 1.800.000 untuk Reguler SMA, Rp 2.500.000 untuk Intensif UTBK, dan Rp 4.000.000 untuk Privat Olimpiade. Pembayaran bisa melalui transfer bank, e-wallet, atau QRIS.' },
   { keywords: ['jadwal', 'waktu', 'kapan'], response: 'Jadwal kelas bervariasi per program. Intensif UTBK: Senin-Jumat 16:00-18:00. Reguler SMA: Senin-Kamis 15:00-17:00. Privat Olimpiade: jadwal fleksibel 2x seminggu. Jadwal personal akan diatur setelah pendaftaran disetujui.' },
   { keywords: ['daftar', 'registrasi', 'pendaftaran'], response: 'Untuk mendaftar, silakan klik menu "Pendaftaran" di website kami. Isi formulir lengkap, pilih program, dan upload bukti pembayaran. Setelah itu, tim kami akan memverifikasi pendaftaran Anda dalam 1-2 hari kerja.' },
   { keywords: ['lokasi', 'alamat', 'dimana'], response: 'La Masia Academy berlokasi di Jl. Pendidikan No. 10, Purwokerto. Anda bisa melihat peta lokasi kami di halaman utama website. Kami juga mudah dijangkau dengan transportasi umum.' },

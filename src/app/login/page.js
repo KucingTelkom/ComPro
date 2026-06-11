@@ -128,30 +128,6 @@ export default function LoginPage() {
           </div>
         </form>
 
-        <div style={{ 
-          marginTop: 'var(--space-6)', paddingTop: 'var(--space-6)',
-          borderTop: '1px solid var(--cream-200)'
-        }}>
-          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-400)', textAlign: 'center', marginBottom: 'var(--space-3)' }}>
-            Demo Credentials
-          </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-            <div style={{ 
-              background: 'var(--cream-50)', borderRadius: 'var(--radius-md)', 
-              padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-sm)' 
-            }}>
-              <span style={{ color: 'var(--neutral-500)' }}>Admin:</span>{' '}
-              <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>admin@lamasia.id</code> / <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>admin123</code>
-            </div>
-            <div style={{ 
-              background: 'var(--cream-50)', borderRadius: 'var(--radius-md)', 
-              padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-sm)' 
-            }}>
-              <span style={{ color: 'var(--neutral-500)' }}>Siswa:</span>{' '}
-              <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>super@mail.com</code> / <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--neutral-700)' }}>siswa575</code>
-            </div>
-          </div>
-        </div>
 
         <div style={{ textAlign: 'center', marginTop: 'var(--space-6)' }}>
           <Link href="/" style={{ fontSize: 'var(--text-sm)', color: 'var(--neutral-500)' }}>

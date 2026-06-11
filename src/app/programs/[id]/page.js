@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
@@ -48,18 +49,55 @@ export default async function ProgramDetailPage({ params }) {
             </Link>
 
             <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div style={{ 
-                background: 'linear-gradient(135deg, var(--cream-100), var(--cream-200))',
-                padding: 'var(--space-12)', display: 'flex', alignItems: 'center', justifyContent: 'center'
-              }}>
-                <div style={{
-                  width: 80, height: 80, borderRadius: 'var(--radius-xl)',
-                  background: 'rgba(139,115,85,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: 'var(--primary)'
+              {program.banner ? (
+                <div style={{ 
+                  width: '100%', 
+                  height: '280px', 
+                  position: 'relative',
+                  overflow: 'hidden'
                 }}>
-                  <Icon size={40} />
+                  <Image 
+                    src={program.banner} 
+                    alt={program.name} 
+                    fill
+                    priority
+                    sizes="(max-width: 800px) 100vw, 800px"
+                    style={{ 
+                      objectFit: 'cover' 
+                    }} 
+                  />
+                  <div style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 100%)',
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                    padding: 'var(--space-6)',
+                  }}>
+                    <div style={{
+                      width: 56, height: 56, borderRadius: 'var(--radius-lg)',
+                      background: 'rgba(255, 255, 255, 0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      color: 'var(--primary)',
+                      boxShadow: 'var(--shadow-md)'
+                    }}>
+                      <Icon size={28} />
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div style={{ 
+                  background: 'linear-gradient(135deg, var(--cream-100), var(--cream-200))',
+                  padding: 'var(--space-12)', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                }}>
+                  <div style={{
+                    width: 80, height: 80, borderRadius: 'var(--radius-xl)',
+                    background: 'rgba(139,115,85,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    color: 'var(--primary)'
+                  }}>
+                    <Icon size={40} />
+                  </div>
+                </div>
+              )}
 
               <div style={{ padding: 'var(--space-8)' }}>
                 {program.jenjang && (

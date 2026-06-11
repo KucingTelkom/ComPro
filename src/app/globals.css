@@ -1066,6 +1066,10 @@ img {
   box-shadow: var(--shadow-lg);
 }
 
+.program-card:hover .program-banner-img {
+  transform: scale(1.08);
+}
+
 .program-card-image {
   height: 200px;
   background: linear-gradient(135deg, var(--cream-100), var(--cream-200));

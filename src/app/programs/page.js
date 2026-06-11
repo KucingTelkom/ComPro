@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import ChatbotWidget from '@/components/ChatbotWidget';
@@ -121,18 +122,48 @@ export default function ProgramsPage() {
                 return (
                   <div className="program-card" key={program.id} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                     <div className="program-card-image">
-                      <div className="icon-placeholder">
+                      {program.banner && (
+                        <>
+                          <Image 
+                            src={program.banner} 
+                            alt={program.name} 
+                            fill
+                            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                            style={{ 
+                              objectFit: 'cover',
+                              transition: 'transform 0.5s ease'
+                            }} 
+                            className="program-banner-img"
+                          />
+                          <div style={{
+                            position: 'absolute',
+                            inset: 0,
+                            background: 'linear-gradient(to bottom, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.45) 100%)',
+                            zIndex: 1
+                          }} />
+                        </>
+                      )}
+                      <div className="icon-placeholder" style={{
+                        background: 'rgba(255, 255, 255, 0.85)',
+                        backdropFilter: 'blur(8px)',
+                        border: '1px solid rgba(255, 255, 255, 0.3)',
+                        boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.1)',
+                        zIndex: 10,
+                        position: 'relative'
+                      }}>
                         <Icon size={32} />
                       </div>
                       {/* Jenjang badge */}
                       <div style={{
                         position: 'absolute', top: 12, left: 12,
                         display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap',
+                        zIndex: 10
                       }}>
                         <span style={{
                           background: 'var(--primary)', color: 'white',
                           padding: '3px 10px', borderRadius: 'var(--radius-full)',
                           fontSize: 'var(--text-xs)', fontWeight: 700,
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
                         }}>
                           {program.jenjang}
                         </span>
@@ -141,6 +172,7 @@ export default function ProgramsPage() {
                             background: 'rgba(255,255,255,0.9)', color: 'var(--primary)',
                             padding: '3px 8px', borderRadius: 'var(--radius-full)',
                             fontSize: '10px', fontWeight: 700, border: '1px solid var(--cream-200)',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
                           }}>
                             Kelas {k}
                           </span>

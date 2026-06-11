@@ -59,12 +59,7 @@ def generate_frames():
             
             draw.ellipse([x1, y1, x2, y2], outline=(r, g, b, alpha), width=3)
 
-        # Draw a central glowing orb
-        orb_radius = 80 + math.sin(progress * math.pi * 4) * 20
-        draw.ellipse(
-            [cx - orb_radius, cy - orb_radius, cx + orb_radius, cy + orb_radius], 
-            fill=(accent_color[0], accent_color[1], accent_color[2], 200)
-        )
+
 
         # Save frame
         filename = f"frame_{i:04d}.jpg"

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useRouter } from 'next/navigation';
-import { Lock, FileText, Video, Brain, Download, ExternalLink, BookOpen, Play } from 'lucide-react';
+import { Lock, LockOpen, FileText, Video, Brain, Download, ExternalLink, BookOpen, Play } from 'lucide-react';
 import { createClient } from '@/lib/supabase/browser-client';
 
 const typeIcons = {
@@ -120,7 +120,7 @@ export default function StudentMaterialsPage() {
           return (
             <div key={mat.id} className={`material-card ${mat.is_locked ? 'locked' : ''}`}>
               <div className={`material-icon ${mat.type}`}>
-                {mat.is_locked ? <Lock size={20} /> : <Icon size={20} />}
+                {mat.is_locked ? <Lock size={20} /> : <LockOpen size={20} />}
               </div>
               <div className="material-info" style={{ flex: 1 }}>
                 <h4>{mat.title}</h4>
